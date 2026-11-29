@@ -8,7 +8,7 @@ uses [Semantic Versioning](https://semver.org/).
 
 **TradeSmart SDK behaviour 2.0 — full.** Every item the shared behaviour contract marks as
 required or recommended, OCO orders included, is implemented and passes the shared conformance
-vectors and test fixtures. Not published yet. The version, 2.1.0, matches the Python and JavaScript
+vectors and test fixtures. The version, 2.1.0, matches the Python and JavaScript
 SDKs' release that adds OCO orders (behaviour level 2.0).
 
 ### Added

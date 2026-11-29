@@ -921,7 +921,16 @@ class DerivedTest {
 
     assertThat(failure(future)).isExactlyInstanceOf(AuthenticationException.class);
     seen.get(20, TimeUnit.SECONDS);
-    assertThat(cancelledWhenFailed).hasSize(9).containsOnly(true);
+    // Every quote call is cancelled before the result fails (SnapshotFanOut), and nine exchanges
+    // were in flight. An exchange whose call was cancelled while its thread was still handing it
+    // to the transport is cancelled by that thread right after (CallEngine: abandoned while handing
+    // over), which can be a moment after the result failed (seen once on a GitHub runner), so the
+    // exchanges are checked to end cancelled, not cancelled at that instant.
+    assertThat(cancelledWhenFailed).hasSize(9);
+    Poll.until(
+        () -> transport.held.stream().allMatch(CompletableFuture::isCancelled),
+        Duration.ofSeconds(5),
+        () -> "every exchange in flight cancelled: " + cancelledWhenFailed);
     Thread.sleep(200); // nothing more is started once the error is seen
     assertThat(transport.quoted).hasSize(10);
   }

@@ -778,13 +778,14 @@
             <groupId>org.sonatype.central</groupId>
             <artifactId>central-publishing-maven-plugin</artifactId>
             <extensions>true</extensions>
-            <!-- Upload to the Central Portal (user token: server `central` in settings.xml), wait
-                 until the Portal has validated the deployment, and hold it there: it is published
-                 only when the owner presses "Publish" on central.sonatype.com. -->
+            <!-- Upload to the Central Portal (user token: server `central` in settings.xml); the
+                 Portal validates and then publishes the deployment, and the build waits until it
+                 is published. The owner's one gate is the approval of the `maven-central`
+                 environment in the release workflow, before anything is built or uploaded. -->
             <configuration>
               <publishingServerId>central</publishingServerId>
-              <autoPublish>false</autoPublish>
-              <waitUntil>validated</waitUntil>
+              <autoPublish>true</autoPublish>
+              <waitUntil>published</waitUntil>
               <deploymentName>${project.artifactId} ${project.version}</deploymentName>
             </configuration>
           </plugin>

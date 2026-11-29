@@ -1,0 +1,157 @@
+# Run every development command in Docker; nothing is installed on the host.
+#   docker compose build                                   # once / after Dockerfile changes
+#   docker compose run --rm deps                           # once / after pom.xml changes (fills the Maven cache)
+#   docker compose run --rm dev ./mvnw -o verify           # unit + conformance + integration + coverage + javadoc + package
+#   docker compose run --rm dev ./mvnw -o spotless:check   # lint / format
+#   docker compose run --rm dev ./mvnw -o -Perrorprone -DskipTests compile   # Error Prone + NullAway
+#   docker compose run --rm jdk17 ./mvnw -o test           # floor; also jdk21, jdk27
+#   docker compose run --rm live ./mvnw -o test -Plive     # opt-in read-only live suite (the only service with network)
+#   docker compose run --rm dev ./mvnw -o -B -Pdriver clean test-compile   # the live-order driver build (run book)
+#   docker compose run --rm dev ./mvnw -o -q package -DskipTests   # once, for the login service below
+#   docker compose run --rm --service-ports login --client-id <ID>   # browser login (see the service)
+# Only `deps`, `live` and `login` have a network; the test services run with `network_mode: none`
+# (loopback still works). The JDK 17, 21 and 27 runs build into target/jdk17, target/jdk21 and
+# target/jdk27 (pom.xml profiles activated by the running JDK), so they never reuse dev's classes.
+
+x-sdk: &sdk
+  volumes:
+    # The whole monorepo: tests load ../specifications.
+    - ..:/repo
+    # The Maven repository, shared by every service (filled by `deps`), never on the host.
+    - m2:/root/.m2
+    # Saved login, shared with the Python and JavaScript SDKs' compose projects (same volume).
+    - tradesmart-login:/root/.config/tradesmart
+  working_dir: /repo/sdk-java
+  environment:
+    # Passed through from the host only when set there (live tests are opt-in).
+    - TRADESMART_LIVE_TESTS
+    - TRADESMART_LIVE_ORDER_TESTS
+    - TRADESMART_LIVE_ORDER_ACCOUNT
+    - TRADESMART_LIVE_ORDER_OUTSIDE_HOURS
+    - TRADESMART_LIVE_ORDER_FUNDED
+    - TRADESMART_LIVE_ORDER_FILLS
+    - TRADESMART_LIVE_ORDER_MAX_BALANCE
+    - TRADESMART_LIVE_ORDER_UAT_IGNORE_OPEN
+    - TRADESMART_LIVE_ORDER_UAT_MATRIX
+    - TRADESMART_LIVE_SDKS
+    - TRADESMART_UAT_RUN_ID
+    - TRADESMART_LIVE_MOCK_SESSION
+    - TRADESMART_LIVE_MOCK_CONFIRM
+    - TRADESMART_CLIENT_ID
+    - TRADESMART_ACCESS_TOKEN
+    - TRADESMART_APP_KEY
+    - TRADESMART_SECRET_KEY
+    - TRADESMART_BASE_URL
+    - TRADESMART_ENV
+    - TRADESMART_ENV_BASE_URL
+    - TRADESMART_ENV_WS_URL
+    - TRADESMART_ENV_AUTHORIZE_URL
+    - TRADESMART_ENV_SCRIPT_MASTER_URL
+    - TRADESMART_ENV_APP_KEY
+    - TRADESMART_ENV_SECRET_KEY
+    - TRADESMART_TOKEN_FILE
+
+services:
+  # Fills the Maven cache (with network): the declared dependencies and plugins (the release
+  # profile's too, so its offline dry check `./mvnw -o -Prelease -Dgpg.skip -DskipTests clean package`
+  # works; the release itself runs online, java-release.yml), the artifacts that
+  # plugins resolve only when they run (Surefire's JUnit provider, google-java-format), then the
+  # real lifecycle of every gate with the Error Prone and driver profiles on (no test is run; the
+  # driver profile's dependency:build-classpath then runs offline too). The lifecycle
+  # step needs sources that compile; when they do not (mid-change), it warns and the offline gates
+  # show anything still missing. Jacoco is skipped there (its plugin and agent are still resolved):
+  # with no test run, its report and floor check would only re-read a jacoco.exec left by an
+  # earlier run (stale data, "classes do not match" warnings once the sources changed).
+  deps:
+    <<: *sdk
+    build:
+      context: .
+      args:
+        JDK: "25"
+    image: tradesmart-java-dev:jdk25
+    command:
+      - sh
+      - -ec
+      - |
+        ./mvnw -B -Perrorprone,driver,release dependency:go-offline
+        surefire=$$(./mvnw -q help:evaluate -Dexpression=surefire.version -DforceStdout)
+        gjf=$$(./mvnw -q help:evaluate -Dexpression=google-java-format.version -DforceStdout)
+        ./mvnw -B dependency:get -Dartifact=org.apache.maven.surefire:surefire-junit-platform:$$surefire
+        ./mvnw -B dependency:get -Dartifact=com.google.googlejavaformat:google-java-format:$$gjf
+        if ! ./mvnw -B -Perrorprone,driver -Djacoco.skip=true -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false verify; then
+          echo "deps: WARNING: the lifecycle run failed (see above); run deps again once the sources compile"
+        fi
+
+  # JDK 25: the main development service (verify, spotless, Error Prone).
+  dev:
+    <<: *sdk
+    build:
+      context: .
+      args:
+        JDK: "25"
+    image: tradesmart-java-dev:jdk25
+    network_mode: none
+
+  # The Java floor.
+  jdk17:
+    <<: *sdk
+    build:
+      context: .
+      args:
+        JDK: "17"
+    image: tradesmart-java-dev:jdk17
+    network_mode: none
+
+  jdk21:
+    <<: *sdk
+    build:
+      context: .
+      args:
+        JDK: "21"
+    image: tradesmart-java-dev:jdk21
+    network_mode: none
+
+  # The current JDK release.
+  jdk27:
+    <<: *sdk
+    build:
+      context: .
+      args:
+        JDK: "27"
+    image: tradesmart-java-dev:jdk27
+    network_mode: none
+
+  # The read-only live suite: the only test service with a network.
+  live:
+    <<: *sdk
+    build:
+      context: .
+      args:
+        JDK: "25"
+    image: tradesmart-java-dev:jdk25
+
+  # Browser login from Docker with an automatic redirect. It runs the packaged jar, so build it
+  # first (docker compose run --rm dev ./mvnw -o -q package -DskipTests), then:
+  #   docker compose run --rm --service-ports login --client-id <ID>
+  # The port is published on the host's loopback only (never 0.0.0.0); the redirect URL
+  # registered with TradeSmart stays http://127.0.0.1:8080/callback. The login (and the keys it
+  # saves, credentials.json, owner-only, not encrypted) goes to the tradesmart-login volume,
+  # shared with the Python and JavaScript SDKs' compose projects; remove it with
+  #   docker compose run --rm dev java -jar target/tradesmart-2.1.0.jar logout
+  # (add --forget-keys to remove the saved keys too).
+  login:
+    <<: *sdk
+    build:
+      context: .
+      args:
+        JDK: "25"
+    image: tradesmart-java-dev:jdk25
+    ports:
+      - "127.0.0.1:8080:8080"
+    entrypoint: ["java", "-jar", "target/tradesmart-2.1.0.jar", "login", "--listen-host", "0.0.0.0"]
+
+volumes:
+  m2:
+  # Same volume as sdk-python's compose project, so one login serves every SDK.
+  tradesmart-login:
+    name: sdk-python_tradesmart-login

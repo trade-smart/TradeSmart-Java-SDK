@@ -1,0 +1,91 @@
+name: Java CI
+
+# The Java SDK's checks. Linux runs the Docker gates a developer runs (sdk-java/compose.yaml): the
+# `deps` service fills the Maven cache volume, then the test services run without a network on
+# JDK 25 (`dev`: format, Error Prone, verify, package check) and on JDK 17, 21 and 27. Windows
+# and macOS run `mvnw verify` on JDK 21 on every push and pull request (the repository is public:
+# macOS minutes are free). Each job stops after 30 minutes. Nothing here sets a live-test variable
+# or a credential: CI runs the offline suite only.
+on:
+  pull_request:
+    paths:
+      - "sdk-java/**"
+      - "specifications/**"
+      - "docs/**"
+      - "*.md" # root README, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT
+      - ".github/**"
+  push:
+    branches: [main]
+    tags: ["v*"] # a release tag runs every job (path filters do not apply to tags)
+    paths:
+      - "sdk-java/**"
+      - "specifications/**"
+      - "docs/**"
+      - "*.md" # root README, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT
+      - ".github/**"
+  workflow_dispatch: # manual run from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: java-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: sdk-java
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [dev, jdk17, jdk21, jdk27]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Maven repository is the compose project's named volume `m2` (sdk-java_m2). CI creates
+      # that volume first as a bind mount of ~/.m2-docker, which actions/cache restores here and
+      # saves after the job, so `deps` downloads only what the cached copy lacks. The key changes
+      # with pom.xml (and the wrapper's Maven version); every matrix job shares it.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2-docker
+          key: java-m2-docker-${{ hashFiles('sdk-java/pom.xml', 'sdk-java/.mvn/wrapper/maven-wrapper.properties', 'sdk-java/compose.yaml') }}
+          restore-keys: java-m2-docker-
+      - run: mkdir -p "$HOME/.m2-docker" && docker volume create --driver local --opt type=none --opt o=bind --opt device="$HOME/.m2-docker" sdk-java_m2
+      - run: docker compose build deps ${{ matrix.service }}
+      - run: docker compose run --rm deps # the only build service with a network
+      - if: matrix.service == 'dev'
+        run: docker compose run --rm dev ./mvnw -o -B spotless:check
+      - if: matrix.service == 'dev'
+        run: docker compose run --rm dev ./mvnw -o -B -Perrorprone -DskipTests clean compile
+      - if: matrix.service == 'dev'
+        run: docker compose run --rm dev ./mvnw -o -B clean verify
+      - if: matrix.service == 'dev'
+        run: docker compose run --rm dev sh scripts/package-check.sh # the jar, POM, sources and Javadoc
+      - if: matrix.service != 'dev'
+        run: docker compose run --rm ${{ matrix.service }} ./mvnw -o -B test
+
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - run: ./mvnw -B clean verify
+        shell: bash

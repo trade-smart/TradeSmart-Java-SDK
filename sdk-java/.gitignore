@@ -1,0 +1,4 @@
+/target/
+/.live-results/
+*.jar
+!/.mvn/wrapper/maven-wrapper.jar

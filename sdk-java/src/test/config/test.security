@@ -1,0 +1,5 @@
+# Security properties added to the JDK's java.security for the test JVM (Surefire argLine,
+# -Djava.security.properties=...). The JDK caches failed host lookups for 10 s by default
+# (networkaddress.cache.negative.ttl); a repeated lookup would then fail with a plain cached
+# exception instead of reaching the JDK 18+ resolver guard. 0 disables that cache in tests.
+networkaddress.cache.negative.ttl=0

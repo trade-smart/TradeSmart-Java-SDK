@@ -1,0 +1,795 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  TradeSmart SDK for Java. Build with the Maven Wrapper inside Docker only; the commands are
+  listed at the top of compose.yaml.
+
+  .mvn/jvm.config opens the javac internals to the Maven JVM (- -add-exports/- -add-opens
+  jdk.compiler/...). google-java-format (Spotless) and Error Prone (the errorprone profile) both
+  run inside the Maven JVM and need them on JDK 16+. The file applies to every Maven run because
+  Maven has no per-profile JVM options; the flags are harmless when neither tool runs.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>in.tradesmartonline</groupId>
+  <artifactId>tradesmart</artifactId>
+  <version>2.1.0</version>
+  <packaging>jar</packaging>
+
+  <name>TradeSmart SDK for Java</name>
+  <description>Official TradeSmart API V2 SDK for Java</description>
+  <url>https://github.com/trade-smart/TradeSmart-Java-SDK</url>
+  <inceptionYear>2026</inceptionYear>
+
+  <organization>
+    <name>TradeSmart Fintech Securities Limited</name>
+    <url>https://www.tradesmartonline.in/</url>
+  </organization>
+
+  <licenses>
+    <license>
+      <name>Apache-2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <developers>
+    <developer>
+      <id>tradesmart</id>
+      <name>TradeSmart</name>
+      <email>141120565+trade-smart@users.noreply.github.com</email>
+      <organization>TradeSmart Fintech Securities Limited</organization>
+      <organizationUrl>https://www.tradesmartonline.in/</organizationUrl>
+    </developer>
+  </developers>
+
+  <scm>
+    <connection>scm:git:https://github.com/trade-smart/TradeSmart-Java-SDK.git</connection>
+    <developerConnection>scm:git:https://github.com/trade-smart/TradeSmart-Java-SDK.git</developerConnection>
+    <url>https://github.com/trade-smart/TradeSmart-Java-SDK</url>
+    <tag>HEAD</tag>
+  </scm>
+
+  <issueManagement>
+    <system>GitHub</system>
+    <url>https://github.com/trade-smart/TradeSmart-Java-SDK/issues</url>
+  </issueManagement>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    <maven.compiler.release>17</maven.compiler.release>
+    <!-- Reproducible jars: a fixed timestamp for every entry. -->
+    <project.build.outputTimestamp>2026-11-15T00:00:00Z</project.build.outputTimestamp>
+    <!-- Build folder: target/ on JDK 25 (dev); the jdk17/jdk21/jdk27 profiles below use their own. -->
+    <ts.buildDir>${project.basedir}/target</ts.buildDir>
+    <!-- Test tags left out of the default run (the live profile changes them). -->
+    <ts.excludedGroups>live,live_orders</ts.excludedGroups>
+    <ts.groups></ts.groups>
+    <ts.parallel>true</ts.parallel>
+    <!-- true only in the live profile (NetworkGuard.liveRun). -->
+    <ts.live>false</ts.live>
+    <!-- Set by jacoco:prepare-agent; empty when Jacoco is skipped. -->
+    <argLine></argLine>
+
+    <!-- Runtime dependencies (exactly two, enforced below). -->
+    <slf4j.version>2.0.20</slf4j.version>
+    <jspecify.version>1.0.0</jspecify.version>
+    <!-- Test dependencies. -->
+    <junit.version>5.14.4</junit.version>
+    <assertj.version>3.27.7</assertj.version>
+    <!-- Tools. -->
+    <errorprone.version>2.51.0</errorprone.version>
+    <nullaway.version>0.14.3</nullaway.version>
+    <!-- 1.37.0 fails inside spotless-maven-plugin 3.10.4 (InvocationTargetException on every file). -->
+    <google-java-format.version>1.36.1</google-java-format.version>
+    <surefire.version>3.6.0</surefire.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.junit</groupId>
+        <artifactId>junit-bom</artifactId>
+        <version>${junit.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+      <version>${slf4j.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.jspecify</groupId>
+      <artifactId>jspecify</artifactId>
+      <version>${jspecify.version}</version>
+    </dependency>
+
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- Declared so that `deps` caches it (Surefire would otherwise fetch it at test time). -->
+    <dependency>
+      <groupId>org.junit.platform</groupId>
+      <artifactId>junit-platform-launcher</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <version>${assertj.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-simple</artifactId>
+      <version>${slf4j.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <directory>${ts.buildDir}</directory>
+    <testResources>
+      <!-- version.properties carries the POM version (filtered); everything else is copied as is. -->
+      <testResource>
+        <directory>src/test/resources</directory>
+        <filtering>true</filtering>
+        <includes>
+          <include>version.properties</include>
+        </includes>
+      </testResource>
+      <testResource>
+        <directory>src/test/resources</directory>
+        <filtering>false</filtering>
+        <excludes>
+          <exclude>version.properties</exclude>
+        </excludes>
+      </testResource>
+    </testResources>
+
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-clean-plugin</artifactId>
+          <version>3.5.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-resources-plugin</artifactId>
+          <version>3.5.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>3.16.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>${surefire.version}</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-jar-plugin</artifactId>
+          <version>3.5.1</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-source-plugin</artifactId>
+          <version>3.4.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-javadoc-plugin</artifactId>
+          <version>3.12.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-enforcer-plugin</artifactId>
+          <version>3.6.2</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-install-plugin</artifactId>
+          <version>3.1.4</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-deploy-plugin</artifactId>
+          <version>3.1.4</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-site-plugin</artifactId>
+          <version>3.21.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-dependency-plugin</artifactId>
+          <version>3.10.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-help-plugin</artifactId>
+          <version>3.5.1</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-wrapper-plugin</artifactId>
+          <version>3.3.4</version>
+        </plugin>
+        <plugin>
+          <groupId>org.jacoco</groupId>
+          <artifactId>jacoco-maven-plugin</artifactId>
+          <version>0.8.16</version>
+        </plugin>
+        <plugin>
+          <groupId>com.diffplug.spotless</groupId>
+          <artifactId>spotless-maven-plugin</artifactId>
+          <version>3.10.4</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-gpg-plugin</artifactId>
+          <version>3.2.8</version>
+        </plugin>
+        <plugin>
+          <groupId>org.sonatype.central</groupId>
+          <artifactId>central-publishing-maven-plugin</artifactId>
+          <version>0.10.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.cyclonedx</groupId>
+          <artifactId>cyclonedx-maven-plugin</artifactId>
+          <version>2.9.3</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <requireJavaVersion>
+                  <version>[17,)</version>
+                </requireJavaVersion>
+                <requireMavenVersion>
+                  <version>[3.9,)</version>
+                </requireMavenVersion>
+                <banDuplicatePomDependencyVersions/>
+                <bannedDependencies>
+                  <message>The SDK has exactly two runtime dependencies: slf4j-api and jspecify.</message>
+                  <excludes>
+                    <exclude>*:*:*:*:compile</exclude>
+                    <exclude>*:*:*:*:runtime</exclude>
+                    <exclude>*:*:*:*:provided</exclude>
+                    <exclude>*:*:*:*:system</exclude>
+                  </excludes>
+                  <includes>
+                    <include>org.slf4j:slf4j-api:*:jar:compile</include>
+                    <include>org.jspecify:jspecify:*:jar:compile</include>
+                  </includes>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <configuration>
+          <release>${maven.compiler.release}</release>
+          <parameters>true</parameters>
+          <showWarnings>true</showWarnings>
+          <compilerArgs>
+            <arg>-Xlint:all</arg>
+            <arg>-Werror</arg>
+          </compilerArgs>
+        </configuration>
+        <executions>
+          <!-- Tests are compiled into the SDK module (patched); they use the JDK's loopback HTTP
+               server, which the SDK module itself does not read. GeneratedModelsCurrentTest
+               compiles scripts/GenModels.java with the JDK compiler (java.compiler).
+               AsyncTimerWaitTest counts live threads (java.management). -->
+          <execution>
+            <id>default-testCompile</id>
+            <configuration>
+              <compilerArgs combine.children="append">
+                <arg>--add-modules=jdk.httpserver</arg>
+                <arg>--add-reads=in.tradesmartonline.sdk=jdk.httpserver</arg>
+                <arg>--add-modules=java.compiler</arg>
+                <arg>--add-reads=in.tradesmartonline.sdk=java.compiler</arg>
+                <arg>--add-modules=java.management</arg>
+                <arg>--add-reads=in.tradesmartonline.sdk=java.management</arg>
+              </compilerArgs>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <configuration>
+          <propertiesEncoding>UTF-8</propertiesEncoding>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!-- Tests run on the class path; the module descriptor is checked by the jar and by javac. -->
+          <useModulePath>false</useModulePath>
+          <!-- @{argLine}: the Jacoco agent. src/test/config/test.security sets the security
+               property networkaddress.cache.negative.ttl=0 (the JDK's java.security sets 10, and
+               the security property wins over the old sun.net.inetaddr.negative.ttl system
+               property), so every refused name reaches the test resolver (NetworkGuard) again
+               instead of failing from the cache without its message. tradesmart.test.live is true
+               only in the live profile: the JDK 18+ resolver guard then resolves real names. -->
+          <argLine>@{argLine} "-Djava.security.properties=${project.basedir}/src/test/config/test.security" -Dtradesmart.test.live=${ts.live}</argLine>
+          <excludedGroups>${ts.excludedGroups}</excludedGroups>
+          <groups>${ts.groups}</groups>
+          <!-- The live-order driver (src/test/java/.../liveorders) is a program, never a test; its
+               tests live in unit/. The second entry is Surefire's default (nested classes). -->
+          <excludes>
+            <exclude>in/tradesmartonline/sdk/liveorders/**</exclude>
+            <exclude>**/*$*</exclude>
+          </excludes>
+          <properties>
+            <configurationParameters>junit.jupiter.execution.parallel.enabled=${ts.parallel}</configurationParameters>
+          </properties>
+          <trimStackTrace>false</trimStackTrace>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>prepare-agent</id>
+            <goals>
+              <goal>prepare-agent</goal>
+            </goals>
+            <configuration>
+              <!-- A fresh jacoco.exec each run: the floor never passes on stale data. -->
+              <append>false</append>
+            </configuration>
+          </execution>
+          <execution>
+            <id>report</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>report</goal>
+            </goals>
+          </execution>
+          <!-- The coverage floors: the line coverage measured on 2026-11-26 (90.95%),
+               rounded down to the whole percent, and the branch coverage measured on 2026-11-29
+               (84.07%, 5130 of 6102 branches), rounded down to the nearest 5%. Raise them, never
+               lower them. -->
+          <execution>
+            <id>check</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <rule>
+                  <element>BUNDLE</element>
+                  <limits>
+                    <limit>
+                      <counter>LINE</counter>
+                      <value>COVEREDRATIO</value>
+                      <minimum>0.90</minimum>
+                    </limit>
+                    <limit>
+                      <counter>BRANCH</counter>
+                      <value>COVEREDRATIO</value>
+                      <minimum>0.80</minimum>
+                    </limit>
+                  </limits>
+                </rule>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <configuration>
+          <archive>
+            <manifestEntries>
+              <Implementation-Title>${project.name}</Implementation-Title>
+              <Implementation-Version>${project.version}</Implementation-Version>
+              <!-- java -jar tradesmart-<version>.jar login | token-path | logout -->
+              <Main-Class>in.tradesmartonline.sdk.cli.Main</Main-Class>
+            </manifestEntries>
+          </archive>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-source-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>attach-sources</id>
+            <goals>
+              <goal>jar-no-fork</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-javadoc-plugin</artifactId>
+        <configuration>
+          <doclint>all</doclint>
+          <failOnWarnings>true</failOnWarnings>
+          <show>public</show>
+          <!-- impl is not exported by module-info and not API. -->
+          <excludePackageNames>in.tradesmartonline.sdk.impl:in.tradesmartonline.sdk.impl.*</excludePackageNames>
+          <quiet>true</quiet>
+        </configuration>
+        <executions>
+          <execution>
+            <id>attach-javadocs</id>
+            <goals>
+              <goal>jar</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+
+      <!-- CycloneDX SBOM of the runtime dependencies: target/bom.json and target/bom.xml, attached to
+           the build (classifier cyclonedx), so they are installed and released with the jar. -->
+      <plugin>
+        <groupId>org.cyclonedx</groupId>
+        <artifactId>cyclonedx-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>sbom</id>
+            <phase>package</phase>
+            <goals>
+              <goal>makeBom</goal>
+            </goals>
+            <configuration>
+              <projectType>library</projectType>
+              <outputFormat>all</outputFormat>
+              <outputName>bom</outputName>
+              <outputDirectory>${project.build.directory}</outputDirectory>
+              <includeTestScope>false</includeTestScope>
+              <!-- The release profile's central-publishing plugin turns maven-deploy-plugin off;
+                   by default CycloneDX then skips "a module that skips deploy", and the release
+                   would have no SBOM (require-sbom refuses it). -->
+              <skipNotDeployed>false</skipNotDeployed>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <plugin>
+        <groupId>com.diffplug.spotless</groupId>
+        <artifactId>spotless-maven-plugin</artifactId>
+        <configuration>
+          <java>
+            <includes>
+              <include>src/main/java/**/*.java</include>
+              <include>src/test/java/**/*.java</include>
+              <include>src/test/java18/**/*.java</include>
+              <include>scripts/**/*.java</include>
+            </includes>
+            <googleJavaFormat>
+              <version>${google-java-format.version}</version>
+            </googleJavaFormat>
+          </java>
+        </configuration>
+        <executions>
+          <execution>
+            <id>spotless-check</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <!-- Each older or newer JDK builds into its own folder, so no run reuses another JDK's classes. -->
+    <profile>
+      <id>jdk17-build-dir</id>
+      <activation>
+        <jdk>[17,18)</jdk>
+      </activation>
+      <properties>
+        <ts.buildDir>${project.basedir}/target/jdk17</ts.buildDir>
+      </properties>
+    </profile>
+    <profile>
+      <id>jdk21-build-dir</id>
+      <activation>
+        <jdk>[21,22)</jdk>
+      </activation>
+      <properties>
+        <ts.buildDir>${project.basedir}/target/jdk21</ts.buildDir>
+      </properties>
+    </profile>
+    <profile>
+      <id>jdk27-build-dir</id>
+      <activation>
+        <jdk>[27,28)</jdk>
+      </activation>
+      <properties>
+        <ts.buildDir>${project.basedir}/target/jdk27</ts.buildDir>
+      </properties>
+    </profile>
+
+    <!-- JDK 18+: a test-only InetAddressResolverProvider refuses every non-loopback host name. It
+         needs the JDK 18 API, so it lives in src/test/java18 and is compiled only on JDK 18+;
+         JDK 17 relies on Docker's network_mode: none and NetworkGuard.checkedUri. -->
+    <profile>
+      <id>resolver-guard</id>
+      <activation>
+        <jdk>[18,)</jdk>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>test-compile-java18</id>
+                <phase>test-compile</phase>
+                <goals>
+                  <goal>testCompile</goal>
+                </goals>
+                <configuration>
+                  <release>18</release>
+                  <compileSourceRoots>
+                    <compileSourceRoot>${project.basedir}/src/test/java18</compileSourceRoot>
+                  </compileSourceRoots>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-resources-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>test-resources-java18</id>
+                <phase>process-test-resources</phase>
+                <goals>
+                  <goal>copy-resources</goal>
+                </goals>
+                <configuration>
+                  <outputDirectory>${project.build.testOutputDirectory}</outputDirectory>
+                  <resources>
+                    <resource>
+                      <directory>src/test/resources-java18</directory>
+                    </resource>
+                  </resources>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+
+    <!-- The strict check (the counterpart of mypy - -strict / tsc - -strict): Error Prone + NullAway in
+         JSpecify mode. Runs in the dev service (JDK 25):
+           ./mvnw -o -Perrorprone -DskipTests compile
+         It checks the main sources only (default-compile); tests compile without it. -->
+    <profile>
+      <id>errorprone</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>default-compile</id>
+                <configuration>
+                  <compilerArgs combine.children="append">
+                    <arg>-XDcompilePolicy=simple</arg>
+                    <arg>--should-stop=ifError=FLOW</arg>
+                    <arg>-XDaddTypeAnnotationsToSymbol=true</arg>
+                    <arg>-Xplugin:ErrorProne -XepDisableWarningsInGeneratedCode -Xep:NullAway:ERROR -XepOpt:NullAway:AnnotatedPackages=in.tradesmartonline.sdk -XepOpt:NullAway:JSpecifyMode=true</arg>
+                  </compilerArgs>
+                  <annotationProcessorPaths>
+                    <path>
+                      <groupId>com.google.errorprone</groupId>
+                      <artifactId>error_prone_core</artifactId>
+                      <version>${errorprone.version}</version>
+                    </path>
+                    <path>
+                      <groupId>com.uber.nullaway</groupId>
+                      <artifactId>nullaway</artifactId>
+                      <version>${nullaway.version}</version>
+                    </path>
+                  </annotationProcessorPaths>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+
+    <!-- The live-order driver build (specifications/live-driver.md): the driver build command
+         listed at the top of compose.yaml (the dev service, -Pdriver clean test-compile)
+         compiles the liveorders package alone, against the SDK's classes and its runtime
+         dependencies only, into target/driver-classes (no test resources, no META-INF/services:
+         the tests' loopback-only resolver never reaches the driver), and writes the runtime
+         dependency jars (absolute paths, ':'-separated) to target/driver.classpath. The live-order
+         harness runs target/classes:target/driver-classes:<those jars>; it refuses a build older
+         than src/ or this file. The compile goal (it compiles against the main classpath, which the
+         testCompile goal would not) warns that it overwrites the project artifact's file with
+         target/driver-classes: harmless here, every later plugin of the build reads
+         target/classes itself, and the jar plugin sets the artifact's file again at package. -->
+
+    <profile>
+      <id>driver</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>driver-compile</id>
+                <phase>process-classes</phase>
+                <goals>
+                  <goal>compile</goal>
+                </goals>
+                <configuration>
+                  <compileSourceRoots>
+                    <compileSourceRoot>${project.basedir}/src/test/java</compileSourceRoot>
+                  </compileSourceRoots>
+                  <includes>
+                    <include>in/tradesmartonline/sdk/liveorders/**/*.java</include>
+                  </includes>
+                  <outputDirectory>${project.build.directory}/driver-classes</outputDirectory>
+                  <generatedSourcesDirectory>${project.build.directory}/generated-sources/driver</generatedSourcesDirectory>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-dependency-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>driver-classpath</id>
+                <phase>process-classes</phase>
+                <goals>
+                  <goal>build-classpath</goal>
+                </goals>
+                <configuration>
+                  <includeScope>runtime</includeScope>
+                  <outputFile>${project.build.directory}/driver.classpath</outputFile>
+                  <regenerateFile>true</regenerateFile>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+
+    <!-- The read-only live suite, serial: ./mvnw -o test -Plive (in the live service). -->
+    <profile>
+      <id>live</id>
+      <properties>
+        <ts.groups>live</ts.groups>
+        <ts.excludedGroups>live_orders</ts.excludedGroups>
+        <ts.parallel>false</ts.parallel>
+        <ts.live>true</ts.live>
+      </properties>
+    </profile>
+
+    <!-- Release only (.github/workflows/java-release.yml; never run by a gate): signing and
+         Central upload. The release build must run online and start with `clean`: the CycloneDX
+         goal is skipped offline (-o), and the check below then refuses the release instead of
+         shipping it without its SBOM. Dry check without a key or a network (builds the jars and
+         the POM; signing, the SBOM check and the upload come later in the lifecycle):
+           ./mvnw -o -Prelease -Dgpg.skip -DskipTests clean package && sh scripts/package-check.sh -->
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-enforcer-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>require-sbom</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>enforce</goal>
+                </goals>
+                <configuration>
+                  <rules>
+                    <requireFilesExist>
+                      <message>No SBOM (target/bom.json, target/bom.xml): run the release build online, without -o.</message>
+                      <files>
+                        <file>${project.build.directory}/bom.json</file>
+                        <file>${project.build.directory}/bom.xml</file>
+                      </files>
+                    </requireFilesExist>
+                  </rules>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>sign-artifacts</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+              </execution>
+            </executions>
+            <!-- Bouncy Castle signer: the armored private key and its passphrase come from the
+                 environment (MAVEN_GPG_KEY, MAVEN_GPG_PASSPHRASE), no gpg binary or keyring. A
+                 dry run skips signing with -Dgpg.skip. -->
+            <configuration>
+              <signer>bc</signer>
+            </configuration>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <extensions>true</extensions>
+            <!-- Upload to the Central Portal (user token: server `central` in settings.xml), wait
+                 until the Portal has validated the deployment, and hold it there: it is published
+                 only when the owner presses "Publish" on central.sonatype.com. -->
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <autoPublish>false</autoPublish>
+              <waitUntil>validated</waitUntil>
+              <deploymentName>${project.artifactId} ${project.version}</deploymentName>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
+</project>

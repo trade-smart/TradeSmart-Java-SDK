@@ -1,0 +1,144 @@
+name: Release to Maven Central
+
+# Publishing a GitHub Release "vX.Y.Z" builds that tag and uploads it to the Maven Central Portal.
+# A manual run does the same for an existing tag. The tag job refuses a tag that differs from the
+# pom.xml version (and any prerelease); the verify job runs `verify` on JDK 17 and 25; the deploy
+# job waits for a reviewer to approve the "maven-central" environment, then builds, signs and
+# uploads the bundle with `-Prelease deploy`. The Portal validates the deployment and holds it
+# (autoPublish false): nothing reaches Maven Central until the owner presses "Publish" on
+# central.sonatype.com. The jars get a GitHub build provenance attestation.
+#
+# Every build here runs online from an empty Maven repository (no cache is restored) and starts
+# with `clean`, so the SBOM is always made by that build and no file of an earlier one can ship.
+# Secrets reach the deploy job only, as environment values the plugins read (the Central user
+# token for the `central` server, the signing key for the Bouncy Castle signer); nothing prints
+# them. Nothing runs outside the Java SDK's own repository.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, for example v2.1.0"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-maven-central
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+defaults:
+  run:
+    working-directory: sdk-java
+
+jobs:
+  tag:
+    if: github.repository == 'trade-smart/TradeSmart-Java-SDK'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      # A manual run must start from the tag itself (Run workflow -> Use workflow from: the tag), so
+      # this workflow file is the tag's own, not a branch's. Every job builds this run's commit
+      # (github.sha); a tag that now points elsewhere (force-moved) is refused. A checkout of a SHA
+      # ref fetches no tag, so the step fetches the tag explicitly before resolving it.
+      - name: Check the run starts from the tag and the tag matches the POM version
+        run: |
+          if [ "$GITHUB_REF" != "refs/tags/$TAG" ]; then
+            echo "::error::This run starts from $GITHUB_REF; start it from refs/tags/$TAG"
+            exit 1
+          fi
+          git fetch --depth=1 --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
+          tagged=$(git rev-parse "refs/tags/$TAG^{commit}")
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::Tag $TAG points at $tagged, not at this run's commit $GITHUB_SHA"
+            exit 1
+          fi
+          version=$(./mvnw -B -q help:evaluate -Dexpression=project.version -DforceStdout)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match the POM version $version"
+            exit 1
+          fi
+          case "$version" in *-*)
+            echo "::error::$version is a prerelease or snapshot: this workflow publishes releases only"
+            exit 1
+          esac
+
+  verify:
+    needs: tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        java: ["17", "25"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "${{ matrix.java }}"
+      - if: matrix.java == '25'
+        run: ./mvnw -B clean verify
+      # The floor skips the two JDK 25 toolchain checks only: JDK 17's javadoc warns on compact
+      # record constructors (no @param) and the build fails on Javadoc warnings (the published
+      # Javadoc jar is built on 25); google-java-format needs a newer JVM (the format check runs
+      # on 25). Compile, tests, coverage, package and the SBOM all run on 17.
+      - if: matrix.java == '17'
+        run: ./mvnw -B clean verify -Dmaven.javadoc.skip=true -Dspotless.check.skip=true
+      - if: matrix.java == '25'
+        run: sh scripts/package-check.sh # the jar, POM, sources, Javadoc and SBOM
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: maven-central
+      url: https://central.sonatype.com/publishing/deployments
+    permissions:
+      contents: read
+      id-token: write # build provenance attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # Writes ~/.m2/settings.xml with server `central` whose user and password are read from the
+      # two environment variables named here (set on the deploy step only).
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "25"
+          server-id: central
+          server-username: CENTRAL_TOKEN_USER
+          server-password: CENTRAL_TOKEN_PASS
+      - name: Build, sign and upload (the Portal validates and holds the deployment)
+        env:
+          CENTRAL_TOKEN_USER: ${{ secrets.CENTRAL_TOKEN_USER }}
+          CENTRAL_TOKEN_PASS: ${{ secrets.CENTRAL_TOKEN_PASS }}
+          MAVEN_GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        # No tests here: verify ran them on the same tag, and none runs with the key and token set.
+        run: ./mvnw -B -Prelease -DskipTests clean deploy
+      # The uploaded files, signatures included. A failure here: drop the deployment in the Portal.
+      - run: sh scripts/package-check.sh --signed
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: sdk-java/target/tradesmart-*.jar

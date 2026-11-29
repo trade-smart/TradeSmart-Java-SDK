@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /sdk-java
+    schedule:
+      interval: weekly
+  # The digest-pinned JDK base images of sdk-java/Dockerfile. Each stage is one JDK line (17 is the
+  # floor), so only digest and in-line updates are proposed, never a move to another JDK.
+  - package-ecosystem: docker
+    directory: /sdk-java
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
+  # The SHA-pinned actions of .github/workflows/java-ci.yml and java-release.yml (the `# vX.Y.Z`
+  # comments follow).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

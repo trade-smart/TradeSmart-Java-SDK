@@ -1,0 +1,168 @@
+# Changelog
+
+All notable changes to the TradeSmart SDK for Java (`in.tradesmartonline:tradesmart`) are documented
+here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
+uses [Semantic Versioning](https://semver.org/).
+
+## [2.1.0] — 2026-11-29
+
+**TradeSmart SDK behaviour 2.0 — full.** Every item the shared behaviour contract marks as
+required or recommended, OCO orders included, is implemented and passes the shared conformance
+vectors and test fixtures. Not published yet. The version, 2.1.0, matches the Python and JavaScript
+SDKs' release that adds OCO orders (behaviour level 2.0).
+
+### Added
+
+- `TradeSmart` (blocking) and `AsyncTradeSmart` (`CompletableFuture`) with every REST method of the
+  contract: login (`loginUrl`, `generateSession`), account reads, orders (`placeOrder`,
+  `modifyOrder`, `cancelOrder`, `exitOrder`, `orderMargin`), `placeSlicedOrder`, GTT orders
+  (`placeGtt`, `modifyGtt`, `cancelGtt`, `pendingGtts`, `triggeredGtts`, `gttAlertTypes`), OCO
+  orders (`placeOco`, `modifyOco`, `cancelOco`), market data (`searchInstruments`, `quote`,
+  `securityInfo`, `optionChain`, `historicalData`, `dailyHistory`), the script master
+  (`instruments`, `downloadInstruments`) and the low-level `request()` (nested `Map` / `List`
+  values included).
+- OCO (one cancels the other) orders: a target and a stop-loss held as one multi-day exit,
+  `OcoLeg`, `PlaceOcoParams` and `ModifyOcoParams`, the side rule checked before sending, and the
+  readers `isOco()`, `stopLoss()` and `target()` (an `OcoSide`) on `Gtt` and `TriggeredGtt` (the
+  `OcoRow` interface). `cancelGtt` succeeds on `OI deleted`, and `Invalid Oi` on a GTT or OCO
+  modify or cancel is an `OrderRejectedException`.
+- Option Greeks and analytics on both clients: `optionGreeks` (`OptionGreeksParams`; Black-76 on
+  the underlying future selected from the script master, or Black-Scholes-Merton on a spot price;
+  the result `OptionGreeks` carries every input), `optionChainSnapshot` (an `OptionChainSnapshot`
+  with `pcr()` and `maxPain()`) and `buildup` (a `BuildupReading`).
+- The `greeks` package: `OptionPricing` (`black76`, `blackScholes`, `impliedVolatility`,
+  `greeksFromPrice`; `double` in and out, a non-finite result is `null`, a `status` on every
+  result). The `analytics` package: `Analytics` (`pcr`, `maxPain`, `classifyBuildup`,
+  `buildupFromSnapshot`), exact `BigDecimal` arithmetic.
+- The login command `java -jar tradesmart-2.1.0.jar [login|token-path|logout]`: a browser login
+  with a local callback (or a pasted code), the account check, the saved login, and saved keys
+  (`credentials.json`, owner-only, not encrypted; `--no-save-keys`, `logout --forget-keys`). It
+  writes the same files as the Python and JavaScript login commands, byte for byte.
+- `fromEnv()` with the shared saved login (the same file the Python and JavaScript SDKs write) and
+  the `TRADESMART_*` environment variables.
+- The offline broker `OfflineBroker` (the `testing` package): a local TradeSmart inside your test
+  for the real clients and streams, REST in memory and the stream on a loopback WebSocket server,
+  with order lifecycle controls, quotes and ticks, REST failure drills (`Drills`) and stream drills.
+- Order safety as in every TradeSmart SDK: no automatic retry of a state-changing call, success only
+  on the documented `stat` word, `OrderStatusUnknownException` for an ambiguous outcome, no redirects
+  followed, client-side order rate limits, and one outcome log line per order call.
+- `TradeSmartStream` (a `StreamListener`) and `AsyncTradeSmartStream` (callbacks, a
+  `Flow.Publisher` and a blocking iterator) with heartbeats, reconnects, resubscription, the
+  1,000-subscription limit, backlog merging and snapshots.
+- Records for every model and open enums, generated from the shared model definitions; prices and
+  money as `BigDecimal`, never `double`; a lossless JSON reader.
+- `ClientConfig` (a typed builder and `fromMap`), `Prices.roundToTick`, `TimeInput`, `AccessToken`,
+  `Secret`.
+- Logging through SLF4J 2 with secrets masked; a JPMS module `in.tradesmartonline.sdk`; two runtime
+  dependencies (`slf4j-api`, `jspecify`); Java 17 or newer.
+- The user guide (including [Option Greeks](docs/greeks.md), [Option analytics](docs/analytics.md),
+  [The login command](docs/login.md), [Deviations](docs/deviations.md) and
+  [Threads and cancellation](docs/threads-and-cancellation.md)) and runnable examples, compiled by
+  the test suite. Default `User-Agent`: `tradesmart-java/2.1.0`.
+- **Live option chain** on both streams: `TradeSmartStream.optionChain(exchange, symbol, options)`
+  returns a `LiveOptionChain` (`AutoCloseable`) and `AsyncTradeSmartStream.optionChain(...)` a
+  `CompletableFuture<AsyncLiveOptionChain>`, with the options built by
+  `LiveOptionChain.Options.builder()` / `AsyncLiveOptionChain.Options.builder()` (`expiry`,
+  `strike`, `count` 1 to 50 (default 25), `underlying`, `autoRecenter`, `onUpdate`; async also
+  `onUpdateAsync`). Contracts come from the script master, values from touchline ticks: building,
+  reading, recentring and closing a chain send no REST request. `rows()`, `snapshot()` (an
+  `OptionChainSnapshot`, so `pcr()` and `maxPain()` work), `recenter(strike)` and `close()`;
+  `autoRecenter(true)` follows the underlying (2 listed strikes away, at most once per 5 s). The
+  window is 4 × `count` contracts (at most 200) plus the underlying. Chains and your own
+  subscriptions share keys as holders: your unsubscribe never cuts a chain's key, and a chain's
+  keys never reach your callbacks unless you subscribed them. Bad arguments are
+  `IllegalArgumentException`. On `TradeSmartStream` `onUpdate` runs on `tradesmart-callbacks` and
+  its exceptions go to `onError`; on `AsyncTradeSmartStream` it runs on the new
+  `tradesmart-chain-callbacks` thread and its errors are logged; automatic recentres run on
+  `tradesmart-chains`. Guide: `docs/streaming.md` ("Live option chains") and `docs/analytics.md`;
+  differences in `docs/deviations.md`; example `examples/LiveOptionChainExample.java` (runs on the
+  offline broker).
+- Streams built by `OfflineBroker` (`stream`, `asyncStream`) can open live chains on the broker's
+  script master.
+- `Quote.ulpp()` / `Quote.llpp()` and `DepthAck` / `DepthFeed` `ue()` / `le()`: the LPP (limit
+  price protection) band, upper and lower. F&O contracts only; not in TradeSmart's API docs
+  (observed live 2026-11-28); `null` when absent.
+- **`@since 2.1.0`** in the Javadoc of every public type (the API baseline for later releases).
+- **Two size limits in `ClientConfig`** (Java-only settings, with accessors and builder methods):
+  `maxStreamMessageBytes` (default 1 MiB, `fromMap` name `max_stream_message_bytes`), the largest
+  stream message, and `maxResponseBytes` (default 64 MiB, `fromMap` name `max_response_bytes`),
+  the longest response body read (REST calls and script-master downloads). What happens past them:
+  "Security" below, [Security](docs/security.md#input-limits) and
+  [Deviations](docs/deviations.md#size-limits).
+- **A CycloneDX SBOM is attached to every release** (`tradesmart-<version>-cyclonedx.json` and
+  `-cyclonedx.xml`, classifier `cyclonedx`, signed like the jar).
+- The build enforces a branch coverage floor (0.80) next to the line coverage floor (0.90).
+
+### Changed
+
+Against the earlier builds of 2.1.0 (none was published):
+
+- **`ChainRow` has four new components**, `bid`, `ask`, `previousOpenInterest` and `updatedAt`
+  (filled by live chains; `optionChainSnapshot()` leaves them `null`), so its canonical
+  constructor now has 12 components.
+- **`GetOptionChain` has a fixed client-side rate limit of 5 calls per second and 60 per minute**
+  (group `option_chain`), set by TradeSmart to protect the service. It covers `optionChain()`, the
+  chain lookup of `optionChainSnapshot()` and `request("GetOptionChain", ...)`, follows
+  `rateLimitMode`, and is not a `ClientConfig` setting.
+- **`count` above 50 is now refused client-side**: `optionChain()` and `optionChainSnapshot()`
+  throw `RequestValidationException` for a `count` outside 1 to 50 and send nothing (before, a
+  `count` above 50 was sent to the server).
+- **`AsyncTradeSmart` waits on timers**: a call waiting for the client-side rate limit or for its
+  retry back-off holds no thread (each client has one `tradesmart-timer-N` thread, from its first
+  wait); before, every waiting call held a `tradesmart-async-N` thread. Cancelling or closing during
+  such a wait still sends nothing. How long a call can take in all: `docs/timeouts.md`.
+- A stream's heartbeat keeps ticking after an `Error` in one tick (one WARNING), and every reconnect
+  restarts ticks that ended. `AsyncTradeSmart` calls made after `close()` no longer clear the
+  caller's interrupt flag. Each response body is parsed once, also with DEBUG logging on.
+- **The script master is parsed streaming**, into compact rows, and a stale file is downloaded once
+  for concurrent callers (the others wait for that download and use its file); each call still
+  gets a fresh list ([Instruments](docs/instruments.md)).
+- `tradesmart-timer-N`, the async client's timer thread, also ends after 60 s with no wait pending
+  (the next wait starts it again), so a client that is never closed does not keep it.
+
+### Fixed
+
+- **A live chain row is always one tick's values with that tick's `updatedAt`.** A `rows()`,
+  `snapshot()` or `onUpdate` row read while a tick was being received could carry the new prices
+  with the previous tick's `updatedAt` (or, on a key's first tick, prices with a `null`
+  `updatedAt`). The chain now keeps each key's merged values and receive instant together; depth
+  messages of a chain's key still update its values (not `updatedAt`).
+
+### Security
+
+Details: [Security](docs/security.md), [Timeouts](docs/timeouts.md) and
+[Deviations: size limits](docs/deviations.md#size-limits).
+
+- **WARN when a JVM debug property can print the access token:** `jdk.httpclient.HttpClient.log`
+  with `headers`, `content`, `frames` or `all`, `javax.net.debug` (any value),
+  `jdk.internal.httpclient.debug` and `jdk.internal.httpclient.websocket.debug` set to `true`. One
+  WARN per JVM and property on `tradesmart.transport`, naming the property, never its value; the
+  SDK never changes the properties.
+- **WARN for a plaintext URL:** a `baseUrl`, `wsUrl`, `authorizeUrl` or `scriptMasterBaseUrl` that
+  is `http://` or `ws://` to a host that is not loopback logs one WARN per setting and URL on
+  `tradesmart.transport` when the configuration is built, naming the setting, never the URL.
+  Plaintext URLs are still accepted.
+- **Stream messages over `maxStreamMessageBytes`** (UTF-8 bytes, all fragments together) close
+  that connection with one WARN on `tradesmart.stream`, and the stream reconnects. A connection that
+  held for 2 × `heartbeatInterval` is healthy, however it ended, and refills the reconnect budget
+  as usual; `reconnectMaxAttempts` oversized drops in a row with no healthy connection between
+  them (20 when it is unlimited) end the stream with `reconnect attempts exhausted`, so oversized
+  messages after healthy periods never end it.
+- **Response bodies over `maxResponseBytes`** are abandoned while they are read. An order write
+  then fails with `OrderStatusUnknownException` (it may have been executed; never resent), a read
+  with `NetworkException`, not retried. Both messages name `max_response_bytes` and its value,
+  never the body.
+- **The script master's zip may unzip to at most 512 MiB**, all the members read counted together
+  (the skipped ones too); past it the call fails with `ResponseParseException` and nothing is
+  saved.
+- **JSON numbers whose written exponent is outside ±10 000** stay their original text (a `String`
+  in `raw()`, `extra()`, error bodies and stream values) and are never expanded; a typed field
+  refuses them with the usual parse error. No number whose plain text is over 65 536 characters is
+  written as JSON.
+- **Token and keys files:** on Linux and macOS the save drops the group and other bits of the SDK's
+  own default folder (`$XDG_CONFIG_HOME/tradesmart` or `~/.config/tradesmart`, as resolved without
+  `TRADESMART_TOKEN_FILE`) when it already exists, belongs to you and is not a symbolic link, with
+  one INFO on `tradesmart`; any other folder open to group or others is never changed and gets one
+  WARN. On Windows (NTFS) `token.json` and `credentials.json` get an owner-only ACL (the user
+  running the SDK and the file's owner, no inherited entries). A drive with neither POSIX
+  permissions nor ACLs gets one WARN.

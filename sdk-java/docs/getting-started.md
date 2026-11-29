@@ -43,11 +43,11 @@ You need **Java 17 or newer** (17, 21, 25 and the current release are tested). M
 <dependency>
   <groupId>in.tradesmartonline</groupId>
   <artifactId>tradesmart</artifactId>
-  <version>2.1.0</version>
+  <version>2.1.1</version>
 </dependency>
 ```
 
-Gradle: `implementation("in.tradesmartonline:tradesmart:2.1.0")`. The SDK depends on `org.slf4j:slf4j-api` (logging) and `org.jspecify:jspecify` (nullness
+Gradle: `implementation("in.tradesmartonline:tradesmart:2.1.1")`. The SDK depends on `org.slf4j:slf4j-api` (logging) and `org.jspecify:jspecify` (nullness
 annotations, not needed at run time) and on nothing else. Kotlin users import the package as
 `` `in`.tradesmartonline.sdk `` (`in` is a Kotlin keyword). Check the install:
 
@@ -56,7 +56,7 @@ import in.tradesmartonline.sdk.Version;
 
 public class CheckInstall {
   public static void main(String[] args) {
-    System.out.println(Version.VERSION); // 2.1.0
+    System.out.println(Version.VERSION); // 2.1.1
   }
 }
 ```
@@ -69,7 +69,7 @@ day, on the machine that will trade.
 Log in with the SDK's own login command. The jar is the command; no other jar is needed:
 
 ```
-java -jar tradesmart-2.1.0.jar login
+java -jar tradesmart-2.1.1.jar login
 ```
 
 It asks for your Client ID, App Key and Secret Key (the keys are not shown as you type; it also
@@ -79,7 +79,7 @@ login page in your browser and waits up to 120 s for the redirect to
 the address bar (or the whole URL) when asked. After a successful login it saves the App Key and
 Secret Key you typed in `credentials.json` next to the token file (readable only by you, not
 encrypted; `--no-save-keys` skips it), so the next day's login asks only for the browser step.
-`java -jar tradesmart-2.1.0.jar logout` removes the saved login (add `--forget-keys` to remove the
+`java -jar tradesmart-2.1.1.jar logout` removes the saved login (add `--forget-keys` to remove the
 saved keys too), and `token-path` prints where the login is saved. Exit codes: 0 success, 1 login
 failed or cancelled, 2 usage or configuration error. Every option, Docker and the module path:
 [The login command](login.md).

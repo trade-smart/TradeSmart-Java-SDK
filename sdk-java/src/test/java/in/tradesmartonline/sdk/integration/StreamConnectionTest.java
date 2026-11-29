@@ -308,7 +308,7 @@ class StreamConnectionTest {
     assertThat(states()).containsExactly(CONNECTING, AUTHENTICATING, CONNECTED);
     Peer peer = server.peer(0);
     assertThat(peer.requestLine()).isEqualTo("GET /NorenWSAPI/ HTTP/1.1");
-    assertThat(peer.headers("User-Agent")).containsExactly("tradesmart-java/2.1.0");
+    assertThat(peer.headers("User-Agent")).containsExactly("tradesmart-java/2.1.1");
     assertThat(peer.awaitTexts(1).get(0))
         .isEqualTo(
             "{\"t\":\"a\",\"uid\":\"TEST1\",\"actid\":\"TEST1\",\"source\":\"API\","
@@ -322,7 +322,7 @@ class StreamConnectionTest {
   @Test
   void aConfiguredUserAgentGetsTheSdkTokenAppended() throws Exception {
     connected(config().userAgent("my-app/1.0").build());
-    assertThat(server.peer(0).header("User-Agent")).isEqualTo("my-app/1.0 tradesmart-java/2.1.0");
+    assertThat(server.peer(0).header("User-Agent")).isEqualTo("my-app/1.0 tradesmart-java/2.1.1");
   }
 
   @Test
@@ -1001,7 +1001,7 @@ class StreamConnectionTest {
     assertThat(states())
         .containsExactly(CONNECTING, AUTHENTICATING, CONNECTED, RECONNECTING, CONNECTED);
     assertThat(log.messages("WARN")).contains("WebSocket connection lost; reconnecting");
-    assertThat(second.header("User-Agent")).isEqualTo("tradesmart-java/2.1.0");
+    assertThat(second.header("User-Agent")).isEqualTo("tradesmart-java/2.1.1");
   }
 
   /**

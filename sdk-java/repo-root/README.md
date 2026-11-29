@@ -3,18 +3,18 @@
 The official Java SDK for the [TradeSmart API V2](https://apidocs.tradesmartonline.in/v2/), from
 TradeSmart Fintech Securities Limited. Log in, read your account, find instruments, place and manage
 orders, stream live prices and order updates, compute option Greeks and analytics, and test your
-strategy against an offline broker, from Java 17 or newer (Kotlin and Scala too). Version **2.1.0**.
+strategy against an offline broker, from Java 17 or newer (Kotlin and Scala too). Version **2.1.1**.
 **TradeSmart SDK behaviour 2.0 — full.**
 
 ## Install
 
-Maven coordinates `in.tradesmartonline:tradesmart:2.1.0` (Java 17 or newer):
+Maven coordinates `in.tradesmartonline:tradesmart:2.1.1` (Java 17 or newer):
 
 ```xml
 <dependency>
   <groupId>in.tradesmartonline</groupId>
   <artifactId>tradesmart</artifactId>
-  <version>2.1.0</version>
+  <version>2.1.1</version>
 </dependency>
 ```
 
@@ -26,7 +26,7 @@ No TradeSmart account yet? [Open one online](https://signup.tradesmartonline.in/
 
 ## Quick start
 
-Log in once a day (the token is valid until 06:00 IST) with `java -jar tradesmart-2.1.0.jar login`
+Log in once a day (the token is valid until 06:00 IST) with `java -jar tradesmart-2.1.1.jar login`
 (the Python and JavaScript SDKs' login commands save the same login), or set `TRADESMART_CLIENT_ID`
 and `TRADESMART_ACCESS_TOKEN`
 ([details](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/getting-started.md#3-log-in-once-a-day)).

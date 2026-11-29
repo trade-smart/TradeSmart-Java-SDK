@@ -11,7 +11,7 @@ import in.tradesmartonline.sdk.models.UserDetails;
  * of the redirect URL as the argument. The code is single-use. The token is never printed; it is
  * valid until the next 06:00 IST.
  *
- * <pre>java -cp tradesmart-2.1.0.jar:slf4j-api-2.jar Login.java [code]</pre>
+ * <pre>java -cp tradesmart-2.1.1.jar:slf4j-api-2.jar Login.java [code]</pre>
  */
 public class Login {
   public static void main(String[] args) {

@@ -16,8 +16,8 @@ command with saved keys, and an offline broker for tests.
 1. **Get API access** on the TradeSmart web platform (<https://web.tradesmartonline.in/api>): generate
    an API key with your static IP and the Redirect URL `http://127.0.0.1:8080/callback`. The dashboard
    shows an **App ID**; that is the **App Key** of this SDK.
-2. **Add the dependency** `in.tradesmartonline:tradesmart:2.1.0` (Java 17 or newer).
-3. **Log in** once a day (the token is valid until 06:00 IST) with `java -jar tradesmart-2.1.0.jar login`
+2. **Add the dependency** `in.tradesmartonline:tradesmart:2.1.1` (Java 17 or newer).
+3. **Log in** once a day (the token is valid until 06:00 IST) with `java -jar tradesmart-2.1.1.jar login`
    (or the Python or JavaScript SDK's login command: all three save the same login).
 4. **Call the API** with `TradeSmart.fromEnv()`: no keys in your code.
 5. **Place, check, modify and cancel** your first order.

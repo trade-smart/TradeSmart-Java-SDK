@@ -4,6 +4,16 @@ All notable changes to the TradeSmart SDK for Java (`in.tradesmartonline:tradesm
 here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [2.1.1] — 2026-11-29
+
+### Fixed
+
+- **`AsyncTradeSmartStream.messages()` no longer loses the first message of a subscriber that
+  subscribes while the previous one is being cancelled.** When a `messages()` subscriber failed or
+  cancelled, the SDK stopped buffering for it in two steps (detach, then drop what was waiting); a
+  new subscriber that attached in between could have its first message dropped too. The two steps
+  are now one, so a new subscriber gets every message offered after it subscribed. No API change.
+
 ## [2.1.0] — 2026-11-29
 
 **TradeSmart SDK behaviour 2.0 — full.** Every item the shared behaviour contract marks as

@@ -1,16 +1,16 @@
 # The login command
 
-The SDK's jar is also a command: `java -jar tradesmart-2.1.0.jar` logs you in once a day and saves
+The SDK's jar is also a command: `java -jar tradesmart-2.1.1.jar` logs you in once a day and saves
 the day's access token, so that `TradeSmart.fromEnv()` finds it. It writes the same files as the
 Python SDK's `python -m tradesmart login` and the JavaScript SDK's `npx tradesmart login`: the same
 folder, names and format, so one login serves every SDK. No other jar is needed (SLF4J is not used by
 the command).
 
 ```bash
-java -jar tradesmart-2.1.0.jar login        # the default command: no command does the same
-java -jar tradesmart-2.1.0.jar token-path   # print the token file's path
-java -jar tradesmart-2.1.0.jar logout       # delete the saved login
-java -jar tradesmart-2.1.0.jar --help       # every option
+java -jar tradesmart-2.1.1.jar login        # the default command: no command does the same
+java -jar tradesmart-2.1.1.jar token-path   # print the token file's path
+java -jar tradesmart-2.1.1.jar logout       # delete the saved login
+java -jar tradesmart-2.1.1.jar --help       # every option
 ```
 
 You need your Client ID, the App Key and the Secret Key of your API app, and
@@ -78,7 +78,7 @@ Key per Client ID.
   token was saved; keys from environment variables are never saved. A failed save only warns.
 - **Protection:** created with mode `0600` in a `0700` folder, replaced atomically. **It is not
   encrypted**: whoever can read the file can read the keys. On a shared or retired computer remove
-  them with `java -jar tradesmart-2.1.0.jar logout --forget-keys`.
+  them with `java -jar tradesmart-2.1.1.jar logout --forget-keys`.
 - **Keys changed on the dashboard?** A login with outdated saved keys fails; the command says the
   saved keys were used and shows the command that forgets them. Run it and log in again.
 - **A damaged or unknown `credentials.json`** stops the login (exit code `2`) with a message naming
@@ -87,9 +87,9 @@ Key per Client ID.
 
 | Command | Removes |
 | --- | --- |
-| `java -jar tradesmart-2.1.0.jar logout` | the saved login only; the saved keys stay |
-| `java -jar tradesmart-2.1.0.jar logout --forget-keys --client-id ID` | the saved login and that Client ID's saved keys |
-| `java -jar tradesmart-2.1.0.jar logout --forget-keys` | the saved login and the saved keys of every Client ID |
+| `java -jar tradesmart-2.1.1.jar logout` | the saved login only; the saved keys stay |
+| `java -jar tradesmart-2.1.1.jar logout --forget-keys --client-id ID` | the saved login and that Client ID's saved keys |
+| `java -jar tradesmart-2.1.1.jar logout --forget-keys` | the saved login and the saved keys of every Client ID |
 
 ## Docker
 
@@ -113,7 +113,7 @@ compose projects. Any `--listen-host` other than a loopback address prints a war
 server is the JDK's `com.sun.net.httpserver` (module `jdk.httpserver`), which the SDK's module
 declares `requires static`: to run the command from the module path instead, add the module
 yourself, for example
-`java --add-modules jdk.httpserver -p tradesmart-2.1.0.jar:slf4j-api.jar -m in.tradesmartonline.sdk/in.tradesmartonline.sdk.cli.Main login`
+`java --add-modules jdk.httpserver -p tradesmart-2.1.1.jar:slf4j-api.jar -m in.tradesmartonline.sdk/in.tradesmartonline.sdk.cli.Main login`
 (on Windows the module path separator is `;`, not `:`).
 The clients, the streams and the offline broker never need it.
 

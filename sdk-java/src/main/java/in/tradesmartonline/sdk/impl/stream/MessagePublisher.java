@@ -30,7 +30,15 @@ public final class MessagePublisher implements Flow.Publisher<StreamMessage> {
   private final Backlog<Void> backlog;
   private final Executor executor;
   private final SdkLog log;
+  private final Runnable releaseHook;
   private final AtomicReference<@Nullable Subscription> current = new AtomicReference<>();
+
+  /**
+   * Orders attaching, offering and releasing (lock order: this, then the backlog's own lock). Held
+   * only for a compare-and-set, an append, or a release's drop of what waits.
+   */
+  private final Object gate = new Object();
+
   private volatile boolean ended;
   private volatile @Nullable Throwable terminal;
 
@@ -42,9 +50,18 @@ public final class MessagePublisher implements Flow.Publisher<StreamMessage> {
    * @param log the {@code tradesmart.stream} logger
    */
   public MessagePublisher(int limit, Executor executor, SdkLog log) {
+    this(limit, executor, log, () -> {});
+  }
+
+  /**
+   * A publisher with a test hook that runs inside a subscription's release, before the waiting
+   * messages are dropped.
+   */
+  MessagePublisher(int limit, Executor executor, SdkLog log, Runnable releaseHook) {
     this.backlog = new Backlog<>(limit, log);
     this.executor = executor;
     this.log = log;
+    this.releaseHook = releaseHook;
   }
 
   /** {@return whether a subscriber is attached, so messages are buffered for it} */
@@ -60,11 +77,14 @@ public final class MessagePublisher implements Flow.Publisher<StreamMessage> {
    * @param wire its wire object, or {@code null}
    */
   public void offer(StreamMessage message, @Nullable Map<String, @Nullable Object> wire) {
-    Subscription subscription = current.get();
-    if (subscription == null || ended) {
-      return;
+    Subscription subscription;
+    synchronized (gate) {
+      subscription = current.get();
+      if (subscription == null || ended) {
+        return;
+      }
+      backlog.put(message, wire);
     }
-    backlog.put(message, wire);
     subscription.signal();
   }
 
@@ -91,7 +111,11 @@ public final class MessagePublisher implements Flow.Publisher<StreamMessage> {
   public void subscribe(Flow.Subscriber<? super StreamMessage> subscriber) {
     Objects.requireNonNull(subscriber, "subscriber");
     Subscription subscription = new Subscription(subscriber);
-    if (!current.compareAndSet(null, subscription)) {
+    boolean accepted;
+    synchronized (gate) {
+      accepted = current.compareAndSet(null, subscription);
+    }
+    if (!accepted) {
       Subscription refused = new Subscription(subscriber);
       refused.fail(
           new IllegalStateException(
@@ -144,10 +168,19 @@ public final class MessagePublisher implements Flow.Publisher<StreamMessage> {
       }
     }
 
-    /** Stop buffering for this subscriber; what waits is dropped. */
+    /**
+     * Stop buffering for this subscriber; what waits is dropped. Dropping and detaching are one
+     * step under {@code gate}, which {@code subscribe} and {@code offer} also take: a subscriber
+     * that arrives during the release attaches only after it, so the drop never takes a message
+     * offered to that subscriber.
+     */
     private void release() {
-      if (current.compareAndSet(this, null)) {
-        backlog.drain();
+      synchronized (gate) {
+        if (current.get() == this) {
+          releaseHook.run();
+          backlog.drain();
+          current.set(null);
+        }
       }
     }
 

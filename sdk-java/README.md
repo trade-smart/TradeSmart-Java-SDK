@@ -4,7 +4,7 @@ TradeSmart's official SDK for the [TradeSmart API V2](https://apidocs.tradesmart
 the JVM (Java 17 or newer; Kotlin and Scala use it as it is). Log in once a day, read your account,
 find instruments, place and manage orders, and stream live prices and order updates.
 
-> **Version 2.1.0. TradeSmart SDK behaviour 2.0 — full.** Everything the
+> **Version 2.1.1. TradeSmart SDK behaviour 2.0 — full.** Everything the
 > behaviour contract requires or recommends is implemented and passes the shared conformance
 > vectors: OCO orders, option Greeks and analytics, the login command with saved keys, and an
 > offline broker for tests. Trading involves real money: read the
@@ -29,7 +29,7 @@ find instruments, place and manage orders, and stream live prices and order upda
 - **Live streaming:** prices and order updates over a WebSocket that reconnects and resubscribes by
   itself, and live option chains (`stream.optionChain`): a chain's rows, PCR and max pain kept
   current by touchline ticks, with contracts from the script master and no REST requests.
-- **A login command:** `java -jar tradesmart-2.1.0.jar login` logs in once a day in the browser and
+- **A login command:** `java -jar tradesmart-2.1.1.jar login` logs in once a day in the browser and
   saves the token (and the keys you typed, unless `--no-save-keys`) for `fromEnv()`, shared with
   the Python and JavaScript SDKs.
 - **An offline broker for tests:** `OfflineBroker` runs a local TradeSmart inside your test, REST
@@ -48,14 +48,14 @@ Maven:
 <dependency>
   <groupId>in.tradesmartonline</groupId>
   <artifactId>tradesmart</artifactId>
-  <version>2.1.0</version>
+  <version>2.1.1</version>
 </dependency>
 ```
 
 Gradle (Kotlin DSL):
 
 ```kotlin
-implementation("in.tradesmartonline:tradesmart:2.1.0")
+implementation("in.tradesmartonline:tradesmart:2.1.1")
 ```
 
 In a modular application add `requires in.tradesmartonline.sdk;` to your `module-info.java`.
@@ -75,7 +75,7 @@ No TradeSmart account yet? [Open one online](https://signup.tradesmartonline.in/
 
 ## Quick start
 
-Log in once a day (the token is valid until 06:00 IST) with `java -jar tradesmart-2.1.0.jar login`.
+Log in once a day (the token is valid until 06:00 IST) with `java -jar tradesmart-2.1.1.jar login`.
 The Python SDK's `python -m tradesmart login` and the JavaScript SDK's `npx tradesmart login` save
 the same login file, so one login serves every SDK. Or set `TRADESMART_CLIENT_ID` and
 `TRADESMART_ACCESS_TOKEN` in the environment. Then:

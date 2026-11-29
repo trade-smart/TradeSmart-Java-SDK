@@ -24,7 +24,7 @@ docker compose run --rm dev ./mvnw -o test -Dtest='DocsCompileTest'      # one t
 
 The JDK 17, 21 and 27 services build into `target/jdk17`, `target/jdk21` and `target/jdk27`, so
 they never reuse the `dev` service's classes. To build the jar for your own project:
-`docker compose run --rm dev ./mvnw -o -DskipTests package` writes `target/tradesmart-2.1.0.jar`.
+`docker compose run --rm dev ./mvnw -o -DskipTests package` writes `target/tradesmart-2.1.1.jar`.
 
 ## Gates before a change is done
 

@@ -44,7 +44,7 @@ for an integer setting).
 | `orderRateLimitPerSecond` | `10` | Orders per second, 1 to 30; above 10 only with `algoId` |
 | `orderRateLimitPerMinute` | `200` | Orders per rolling 60 s, 1 to 600, at least the per-second rate |
 | `algoId` | `null` | Exchange-approved algo ID sent on every `PlaceOrder` and `ModifyOrder` |
-| `userAgent` | `tradesmart-java/2.1.0` | `User-Agent`; the SDK token is appended when your text lacks it |
+| `userAgent` | `tradesmart-java/2.1.1` | `User-Agent`; the SDK token is appended when your text lacks it |
 | `logPayloads` | `false` | Log request payloads at DEBUG (redacted) |
 | `checkTokenExpiry` | `true` | Refuse an `AccessToken` that passed 06:00 IST before sending |
 | `heartbeatInterval` | `30` | Stream heartbeat every N seconds |
@@ -141,7 +141,7 @@ login's Client ID. The home folder comes from `HOME` (`USERPROFILE` on Windows),
 expanded). A relative path is taken from the current directory.
 
 **The saved login is shared with the Python and JavaScript SDKs.** The login commands of all three
-(`java -jar tradesmart-2.1.0.jar login`, `python -m tradesmart login`, `npx tradesmart login`) write
+(`java -jar tradesmart-2.1.1.jar login`, `python -m tradesmart login`, `npx tradesmart login`) write
 the file (created readable only by you, replaced atomically), and the App Key and Secret Key they
 save go to `credentials.json` in the same folder; on Linux and macOS the Java SDK refuses either file
 when it is owned by another user or open to group or others

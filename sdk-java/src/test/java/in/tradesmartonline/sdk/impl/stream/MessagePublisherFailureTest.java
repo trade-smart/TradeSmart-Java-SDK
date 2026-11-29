@@ -7,13 +7,18 @@ import in.tradesmartonline.sdk.models.StreamMessage;
 import in.tradesmartonline.sdk.support.Poll;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -133,6 +138,55 @@ class MessagePublisherFailureTest {
     assertThat(next.signals).containsExactly("subscribe", "next 3", "complete");
     assertThat(throwing.next.get()).isEqualTo(1);
     assertThat(uncaught.get()).as("no worker died with an uncaught Error").isZero();
+  }
+
+  /**
+   * A subscriber that subscribes while the previous one is being released keeps its messages: the
+   * release's drop of the waiting messages never reaches a message offered to the new subscriber.
+   * The hook runs inside the release, exactly between "no subscriber" and "drop what waits" (the
+   * window the full JDK 17 run once hit under load).
+   */
+  @Test
+  void aSubscriberThatArrivesDuringTheReleaseKeepsItsMessages() throws Exception {
+    AtomicReference<@Nullable MessagePublisher> self = new AtomicReference<>();
+    Recorder next = new Recorder();
+    AtomicBoolean hooked = new AtomicBoolean();
+    CountDownLatch offered = new CountDownLatch(1);
+    MessagePublisher publisher =
+        new MessagePublisher(
+            10,
+            executor,
+            log.log(),
+            () -> {
+              if (!hooked.compareAndSet(false, true)) {
+                return;
+              }
+              Thread arrival =
+                  new Thread(
+                      () -> {
+                        MessagePublisher p = Objects.requireNonNull(self.get());
+                        p.subscribe(next);
+                        p.offer(message("3"), null);
+                        offered.countDown();
+                      },
+                      "test-arrival");
+              arrival.setDaemon(true);
+              arrival.start();
+              try {
+                // Long enough for an unguarded subscribe and offer to land inside the window.
+                offered.await(500, TimeUnit.MILLISECONDS);
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+            });
+    self.set(publisher);
+    publisher.subscribe(new Throwing(new AssertionError("boom")));
+    publisher.offer(message("1"), null);
+    assertThat(offered.await(10, TimeUnit.SECONDS)).as("the new subscriber offered").isTrue();
+    await(() -> next.signals.contains("next 3"), "the new subscriber's message");
+    publisher.end(null);
+    await(() -> next.signals.contains("complete"), "onComplete after close");
+    assertThat(next.signals).containsExactly("subscribe", "next 3", "complete");
   }
 
   @Test

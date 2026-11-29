@@ -47,9 +47,7 @@ You need **Java 17 or newer** (17, 21, 25 and the current release are tested). M
 </dependency>
 ```
 
-Gradle: `implementation("in.tradesmartonline:tradesmart:2.1.0")`. Version 2.1.0 is not on Maven
-Central yet; until it is, build the jar from a clone of the repository (`sdk-java/CONTRIBUTING.md`).
-The SDK depends on `org.slf4j:slf4j-api` (logging) and `org.jspecify:jspecify` (nullness
+Gradle: `implementation("in.tradesmartonline:tradesmart:2.1.0")`. The SDK depends on `org.slf4j:slf4j-api` (logging) and `org.jspecify:jspecify` (nullness
 annotations, not needed at run time) and on nothing else. Kotlin users import the package as
 `` `in`.tradesmartonline.sdk `` (`in` is a Kotlin keyword). Check the install:
 

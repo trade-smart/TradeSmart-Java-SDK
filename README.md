@@ -18,9 +18,6 @@ Maven coordinates `in.tradesmartonline:tradesmart:2.1.0` (Java 17 or newer):
 </dependency>
 ```
 
-Until the first release is on Maven Central, build the jar from this repository
-([CONTRIBUTING.md](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/CONTRIBUTING.md)).
-
 You need a TradeSmart account and an API app (App Key and Secret Key), which you create yourself,
 free, on the [TradeSmart web platform](https://web.tradesmartonline.in/api). Register your static
 IP, and `http://127.0.0.1:8080/callback` as the Redirect URL.

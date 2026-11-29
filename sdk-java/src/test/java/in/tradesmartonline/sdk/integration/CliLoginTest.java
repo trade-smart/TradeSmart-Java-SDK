@@ -235,6 +235,9 @@ class CliLoginTest {
               .getBytes(StandardCharsets.US_ASCII));
       out.flush();
       String text = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      if (text.length() < 12) {
+        return "failed empty response";
+      }
       String status = text.substring(9, 12);
       String body = text.substring(text.indexOf("\r\n\r\n") + 4);
       return status + " " + body;

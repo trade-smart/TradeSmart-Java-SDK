@@ -176,7 +176,16 @@ class TokenFileTest {
     assertThatThrownBy(
             () ->
                 TokenFile.resolvePath(
-                    env("TRADESMART_TOKEN_FILE", "~\\tok.json", "USERPROFILE", " "),
+                    env(
+                        "TRADESMART_TOKEN_FILE",
+                        "~\\tok.json",
+                        "USERPROFILE",
+                        " ",
+                        // A Windows runner also sets these, which the SDK uses as the home.
+                        "HOMEDRIVE",
+                        null,
+                        "HOMEPATH",
+                        null),
                     Platform.WINDOWS,
                     dir))
         .isExactlyInstanceOf(ConfigurationException.class)

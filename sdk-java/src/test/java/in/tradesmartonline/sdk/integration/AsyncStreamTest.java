@@ -31,11 +31,13 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -237,11 +239,25 @@ class AsyncStreamTest {
 
   @Test
   void connectAndCloseFuturesCompleteOnSdkThreads() throws Exception {
-    server.onText(TestWebSocketServer.autoAck());
+    // The server holds its acknowledgement until the callback is attached: on a fast host the
+    // connect future could otherwise complete first, and whenComplete would then run the callback
+    // on this test thread (first seen on a GitHub macOS runner), not on the SDK thread under test.
+    CountDownLatch attached = new CountDownLatch(1);
+    BiConsumer<Peer, String> ack = TestWebSocketServer.autoAck();
+    server.onText(
+        (peer, text) -> {
+          try {
+            attached.await(10, TimeUnit.SECONDS);
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+          ack.accept(peer, text);
+        });
     AsyncTradeSmartStream stream =
         stream(AsyncTradeSmartStream.Options.builder().config(config().build()).build());
     AtomicReference<String> connectThread = new AtomicReference<>();
     stream.connect().whenComplete((v, e) -> connectThread.set(Thread.currentThread().getName()));
+    attached.countDown();
     await(() -> connectThread.get() != null, "connect");
     assertThat(connectThread.get()).startsWith("tradesmart-");
     assertThat(stream.state()).isEqualTo(StreamState.CONNECTED);

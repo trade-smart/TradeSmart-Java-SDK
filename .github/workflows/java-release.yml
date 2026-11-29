@@ -95,12 +95,21 @@ jobs:
           java-version: "${{ matrix.java }}"
       - if: matrix.java == '25'
         run: ./mvnw -B clean verify
-      # The floor skips the two JDK 25 toolchain checks only: JDK 17's javadoc warns on compact
-      # record constructors (no @param) and the build fails on Javadoc warnings (the published
-      # Javadoc jar is built on 25); google-java-format needs a newer JVM (the format check runs
-      # on 25). Compile, tests, coverage, package and the SBOM all run on 17.
+      # The floor runs in Docker, as java-ci.yml's jdk17 job does: JDK 17 has no in-JVM network
+      # guard (the resolver hook is JDK 18+), so the tests rely on the jdk17 container having no
+      # network (network_mode: none); on a runner with a network NetworkGuardTest fails. `deps`,
+      # the only service with a network, first fills the compose project's Maven volume, which
+      # starts empty (no cache), from Maven Central. The floor also skips the two JDK 25 toolchain
+      # checks only: JDK 17's javadoc warns on compact record constructors (no @param) and the
+      # build fails on Javadoc warnings (the published Javadoc jar is built on 25);
+      # google-java-format needs a newer JVM (the format check runs on 25). Compile, tests,
+      # coverage and package all run on 17.
       - if: matrix.java == '17'
-        run: ./mvnw -B clean verify -Dmaven.javadoc.skip=true -Dspotless.check.skip=true
+        run: docker compose build deps jdk17
+      - if: matrix.java == '17'
+        run: docker compose run --rm deps # the only build service with a network
+      - if: matrix.java == '17'
+        run: docker compose run --rm jdk17 ./mvnw -o -B clean verify -Dmaven.javadoc.skip=true -Dspotless.check.skip=true
       - if: matrix.java == '25'
         run: sh scripts/package-check.sh # the jar, POM, sources, Javadoc and SBOM
 

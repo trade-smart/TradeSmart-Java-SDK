@@ -1,7 +1,7 @@
 # TradeSmart SDK behaviour contract
 
 Language-neutral contract for every TradeSmart API V2 SDK. An SDK that follows this document
-behaves like the reference implementation, the Python SDK 2.1.0 (`sdk-python/`), without its code
+behaves like the reference implementation, the Python SDK 2.2.0 (`sdk-python/`), without its code
 being read. Python names are used for examples; other languages translate them (section 2).
 
 Keywords: **must** = required for conformance; **should** = recommended; **may** = optional.
@@ -547,7 +547,7 @@ Python reference: `_transport/sync_http.py`, `_transport/async_http.py`, `_trans
 | Authorize | `https://v2api.tradesmartonline.in/OAuthlogin/authorize/oauth` |
 | Script master | `GET https://v2api.tradesmartonline.in/{EXCH}_symbols.txt.zip` |
 | `Authorization` | `Bearer <access_token>` on every REST call except `GenAcsTok` through `generate_session()` (none); `request()` always sends it (2.5) |
-| `User-Agent` | `tradesmart-<lang>/<version>` (Python 2.1.0: `tradesmart-python/2.1.0`) on REST, WebSocket handshake and script-master downloads. A configured `user_agent` without this token gets it appended after a space. `user_agent` must be printable ASCII (U+0020 to U+007E): a control or non-ASCII character → `ConfigurationError` when the configuration is created (value never echoed). |
+| `User-Agent` | `tradesmart-<lang>/<version>` (Python 2.2.0: `tradesmart-python/2.2.0`) on REST, WebSocket handshake and script-master downloads. A configured `user_agent` without this token gets it appended after a space. `user_agent` must be printable ASCII (U+0020 to U+007E): a control or non-ASCII character → `ConfigurationError` when the configuration is created (value never echoed). |
 | Content-Type | none required |
 
 All base URLs are configurable (12); `http(s)://` and `ws(s)://` schemes are validated.

@@ -1,14 +1,14 @@
 # API access and login — TradeSmart API V2
 
 How to get API access to a TradeSmart account, how a session is obtained, how long it lasts and
-the security rules that apply. This page does not depend on the programming language; the Python guide's
-[Authentication](../sdk-python/docs/authentication.md) page shows how the SDK's login works.
+the security rules that apply. This page does not depend on the programming language; the Java guide's
+[login command](../sdk-java/docs/login.md) page shows how the SDK's login works.
 Source: TradeSmart's official "App Creation" and "Authentication & Login Flow" documentation
 (https://apidocs.tradesmartonline.in/v2/).
 
 API access needs a TradeSmart trading account. No account yet? [Open one online][open-account].
 
-[open-account]: https://signup.tradesmartonline.in/?utm_source=PythonSDK&utm_medium=Organic&utm_campaign=SDK_Open_Demat&utm_content=api_access&channel=Organic&platform=web
+[open-account]: https://signup.tradesmartonline.in/?utm_source=JavaSDK&utm_medium=Organic&utm_campaign=SDK_Open_Demat&utm_content=api_access&channel=Organic&platform=web
 
 ## Credentials
 
@@ -36,7 +36,7 @@ Credentials"). **The App ID shown there is the App Key** of the SDK and of the o
 For local use, register the loopback Redirect URL `http://127.0.0.1:8080/callback`: the
 dashboard accepts it, and an SDK's local login receives the code there on your own machine. If
 an App Key or Secret Key leaks, remove the app on the dashboard, create a new one, update your
-environment variables (or `.env` file) and log in again.
+environment variables and log in again.
 
 **IPv4 for now.** Register an IPv4 static IP. IPv6 clients must use a separate API domain, which
 TradeSmart has not yet published.

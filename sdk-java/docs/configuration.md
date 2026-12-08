@@ -40,11 +40,11 @@ for an integer setting).
 | `maxRetries` | `2` | Retries of a read after a network failure, 429 or server error (never a write) |
 | `backoffBase`, `backoffCap` | `0.5`, `8` | Retry delay: grows from the base to the cap, randomised |
 | `rateLimitMode` | `"wait"` | `"wait"` or `"raise"` ([Rate limits](#rate-limits-and-retries)) |
-| `orderRateLimitMaxWait` | `1` | Seconds an order waits for a free slot before `RateLimitException` |
-| `orderRateLimitPerSecond` | `10` | Orders per second, 1 to 30; above 10 only with `algoId` |
-| `orderRateLimitPerMinute` | `200` | Orders per rolling 60 s, 1 to 600, at least the per-second rate |
+| `orderRateLimitMaxWait` | `1` | Seconds an order call (place, modify, cancel, exit) waits for a free slot before `RateLimitException` |
+| `orderRateLimitPerSecond` | `10` | Order calls (place, modify, cancel, exit) per second, 1 to 30; above 10 only with `algoId` |
+| `orderRateLimitPerMinute` | `600` | Order calls (place, modify, cancel, exit) per rolling 60 s, 1 to 600, at least the per-second rate. TradeSmart allows 600 per user per minute, modifications and cancellations included; lower it if your account is still on a lower limit |
 | `algoId` | `null` | Exchange-approved algo ID sent on every `PlaceOrder` and `ModifyOrder` |
-| `userAgent` | `tradesmart-java/2.1.1` | `User-Agent`; the SDK token is appended when your text lacks it |
+| `userAgent` | `tradesmart-java/2.2.0` | `User-Agent`; the SDK token is appended when your text lacks it |
 | `logPayloads` | `false` | Log request payloads at DEBUG (redacted) |
 | `checkTokenExpiry` | `true` | Refuse an `AccessToken` that passed 06:00 IST before sending |
 | `heartbeatInterval` | `30` | Stream heartbeat every N seconds |
@@ -141,7 +141,7 @@ login's Client ID. The home folder comes from `HOME` (`USERPROFILE` on Windows),
 expanded). A relative path is taken from the current directory.
 
 **The saved login is shared with the Python and JavaScript SDKs.** The login commands of all three
-(`java -jar tradesmart-2.1.1.jar login`, `python -m tradesmart login`, `npx tradesmart login`) write
+(`java -jar tradesmart-2.2.0.jar login`, `python -m tradesmart login`, `npx tradesmart login`) write
 the file (created readable only by you, replaced atomically), and the App Key and Secret Key they
 save go to `credentials.json` in the same folder; on Linux and macOS the Java SDK refuses either file
 when it is owned by another user or open to group or others
@@ -153,11 +153,11 @@ The SDK enforces these limits per client instance (shared by every thread using 
 
 | Calls | Per second | Per minute |
 | --- | --- | --- |
-| `placeOrder` (and `PlaceMultiOrder` via `request()`) | `orderRateLimitPerSecond` (10; up to 30 with `algoId`) | `orderRateLimitPerMinute` (200; up to 600) |
+| `placeOrder`, `modifyOrder`, `cancelOrder`, `exitOrder` (and `PlaceMultiOrder` via `request()`), one shared count | `orderRateLimitPerSecond` (10; up to 30 with `algoId`) | `orderRateLimitPerMinute` (600) |
 | `quote` (and `GetQuotesMultiple` via `request()`) | 100 | 1,000 |
 | `historicalData` | 100 | 1,000 |
 | `optionChain`, the chain lookup of `optionChainSnapshot` (and `GetOptionChain` via `request()`) | 5 | 60 |
-| everything else | no limit | no limit |
+| everything else (GTT, OCO and iceberg calls included) | no limit | no limit |
 
 The `optionChain` limit (group `option_chain`) is fixed, not a `ClientConfig` setting: the SDK
 limits `GetOptionChain` to 5 calls a second and 60 a minute to protect the service (set by
@@ -165,7 +165,7 @@ TradeSmart). It follows `rateLimitMode` like the others (`RateLimitException` wi
 `client-side rate limit for option_chain (5 per second)` or `(60 per minute)` in `"raise"` mode).
 A [live option chain](streaming.md#live-option-chains) on the stream sends no REST request at all.
 
-- `"wait"` mode (default): a call waits for a free slot. An order waits at most
+- `"wait"` mode (default): a call waits for a free slot. An order call (a cancel too) waits at most
   `orderRateLimitMaxWait` (1 s); if it would need longer it throws `RateLimitException` (with
   `retryAfter()`) and is not sent. Reads keep waiting (on the async client, on a timer that holds
   no thread).

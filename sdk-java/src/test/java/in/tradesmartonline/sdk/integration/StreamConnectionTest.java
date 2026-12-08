@@ -308,7 +308,7 @@ class StreamConnectionTest {
     assertThat(states()).containsExactly(CONNECTING, AUTHENTICATING, CONNECTED);
     Peer peer = server.peer(0);
     assertThat(peer.requestLine()).isEqualTo("GET /NorenWSAPI/ HTTP/1.1");
-    assertThat(peer.headers("User-Agent")).containsExactly("tradesmart-java/2.1.1");
+    assertThat(peer.headers("User-Agent")).containsExactly("tradesmart-java/2.2.0");
     assertThat(peer.awaitTexts(1).get(0))
         .isEqualTo(
             "{\"t\":\"a\",\"uid\":\"TEST1\",\"actid\":\"TEST1\",\"source\":\"API\","
@@ -322,7 +322,7 @@ class StreamConnectionTest {
   @Test
   void aConfiguredUserAgentGetsTheSdkTokenAppended() throws Exception {
     connected(config().userAgent("my-app/1.0").build());
-    assertThat(server.peer(0).header("User-Agent")).isEqualTo("my-app/1.0 tradesmart-java/2.1.1");
+    assertThat(server.peer(0).header("User-Agent")).isEqualTo("my-app/1.0 tradesmart-java/2.2.0");
   }
 
   @Test
@@ -350,6 +350,50 @@ class StreamConnectionTest {
     assertThat(ends()).containsExactly(new StreamEvent.Ended(null));
     assertNoTimerLeft(fake);
     assertThat(server.handshakeCount()).isEqualTo(1);
+  }
+
+  @Test
+  void aControlCharacterInTheRejectedStatusIsCleanedInTheMessage() throws Exception {
+    fakeTime();
+    // The frame carries the JSON escape of ESC; the SDK reads the control character itself.
+    server.onText(TestWebSocketServer.ackWith("bad\\u001bX"));
+    StreamEngine engine = engine(config().build());
+
+    Throwable error = failure(engine.connect());
+
+    assertThat(error)
+        .isInstanceOf(AuthenticationException.class)
+        .hasMessage("WebSocket authentication rejected (s=bad X)");
+  }
+
+  @Test
+  void aLongRejectedStatusIsCutAt500CodePointsInTheMessage() throws Exception {
+    fakeTime();
+    server.onText(TestWebSocketServer.ackWith("s".repeat(600)));
+    StreamEngine engine = engine(config().build());
+
+    Throwable error = failure(engine.connect());
+
+    assertThat(error)
+        .isInstanceOf(AuthenticationException.class)
+        .hasMessage(
+            "WebSocket authentication rejected (s="
+                + "s".repeat(500)
+                + Character.toString(0x2026)
+                + ")");
+  }
+
+  @Test
+  void aBearerTokenSplitByAnEscapeInTheRejectedStatusIsMasked() throws Exception {
+    fakeTime();
+    server.onText(TestWebSocketServer.ackWith("Bearer\\u001btok123"));
+    StreamEngine engine = engine(config().build());
+
+    Throwable error = failure(engine.connect());
+
+    assertThat(error)
+        .isInstanceOf(AuthenticationException.class)
+        .satisfies(e -> assertThat(e.getMessage()).doesNotContain("tok123"));
   }
 
   /**
@@ -1001,7 +1045,7 @@ class StreamConnectionTest {
     assertThat(states())
         .containsExactly(CONNECTING, AUTHENTICATING, CONNECTED, RECONNECTING, CONNECTED);
     assertThat(log.messages("WARN")).contains("WebSocket connection lost; reconnecting");
-    assertThat(second.header("User-Agent")).isEqualTo("tradesmart-java/2.1.1");
+    assertThat(second.header("User-Agent")).isEqualTo("tradesmart-java/2.2.0");
   }
 
   /**

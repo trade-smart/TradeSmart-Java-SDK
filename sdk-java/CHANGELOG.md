@@ -4,6 +4,75 @@ All notable changes to the TradeSmart SDK for Java (`in.tradesmartonline:tradesm
 here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] — 2026-12-08
+
+Default `User-Agent`: `tradesmart-java/2.2.0`. A minor release: the client-side order rate limit
+follows TradeSmart's new limit of 600 order calls per user per minute, modifications and
+cancellations included.
+
+### Added
+
+- **`PriceBandException`** (a subclass of `OrderRejectedException`) for a price-band refusal: a
+  `Not_Ok` on `placeOrder`, `PlaceMultiOrder`, `modifyOrder` or `exitOrder` whose `emsg` holds an
+  observed LPP-range or circuit-limit text. It keeps every field of `OrderRejectedException`, so
+  existing `catch` blocks are unchanged; GTT, OCO, iceberg and cancel refusals stay plain
+  `OrderRejectedException`. In `placeSlicedOrder` a price-band slice is recorded in the result's
+  `error()` as before. **`Rejections.kind(text)`** classifies any refusal text (an order's
+  `rejectReason()`) the same way: `"price_band"` or `null`, ASCII letter case ignored. The
+  live-order driver still reports the subtype as `OrderRejectedError`.
+
+### Changed
+
+- **`orderRateLimitPerMinute` defaults to 600** (was 200). TradeSmart now allows 600 order calls per
+  user per minute (the documented figure; production enforced 200 until TradeSmart's change of
+  5 Dec 2026). The range is unchanged (1 to 600, never below `orderRateLimitPerSecond`); an account
+  still on a lower limit can lower it, for example
+  `ClientConfig.builder().orderRateLimitPerMinute(200)`.
+- **`modifyOrder`, `cancelOrder` and `exitOrder` now count toward the order rate limit**, on both
+  `TradeSmart` and `AsyncTradeSmart`, with `placeOrder` (every `placeSlicedOrder` slice) and
+  `PlaceMultiOrder`, in both windows: 10 per second by default (`orderRateLimitPerSecond`) and 600
+  per minute. TradeSmart counts modifications and cancellations in its limit too. `request()` with
+  `ModifyOrder`, `CancelOrder` or `ExitSNOOrder` (any letter case) counts the same way. GTT, OCO and
+  iceberg calls are still not counted.
+- **A cancel can now wait or throw `RateLimitException`.** In a heavy burst a `cancelOrder` (or
+  `modifyOrder`, `exitOrder`) waits up to `orderRateLimitMaxWait` (1 s) for a free slot, or throws
+  `RateLimitException` (with `retryAfter()`) in `"raise"` mode or when the wait would be longer;
+  nothing is sent then, so sending it again later is safe. Code that cancels in a hurry should catch
+  it.
+- `placeSlicedOrder`'s up-front check of the minute's room counts the modifies, cancels and exits
+  already sent in the rolling 60 s.
+- The rate limit message names the group `orders` instead of `place_order`, whatever the call:
+  `client-side rate limit for orders (600 per minute)` or `(10 per second)`. Only the message text
+  changes; the exception type and its accessors (`endpoint()`, `retryAfter()`, `httpStatus()`) do
+  not.
+- The offline broker's guide and Javadoc follow the 600.
+
+### Security
+
+Hardening from a security review of the SDK (the same fixes as the Python and JavaScript SDKs):
+
+- **Log redaction (J1).** Keys are matched in any letter case with `_` and `-` removed, so
+  `secretKey`, `appKey`, `refreshToken` and `secret-key` are hidden too (set: authorization,
+  accesstoken, susertoken, refreshtoken, checksum, code, secretkey, appkey, password), in mapping
+  keys and in `key=value` and `"key":"value"` text; the raw copies kept on models and stream
+  snapshots mask the wider spellings as well.
+- **Server text cleaned (J2).** Control and bidi characters in a message become spaces. The failure
+  message `<endpoint> failed: <emsg>` (also the GenAcsTok failure) is cut at 2000 code points plus
+  `…`, and the stream authentication-reject text at 500. Log lines are cleaned after redaction. The
+  exception's `emsg()` stays the raw server text.
+- **Login command output (J3).** The account name, user id and account-mismatch line are cleaned
+  and cut at 500 code points; the `Login failed:` line is cleaned, not cut.
+- **Login callback (J4).** It answers only when the `Host` header names `127.0.0.1`, `localhost`,
+  `[::1]` or the listen host (port optional), else 400 `Bad request.`. A request with
+  `Sec-Fetch-Mode` not `navigate` or `Sec-Fetch-Dest` not `document` is refused without using up the
+  code.
+- **Busy callback port (J5).** When something is already listening on the callback port, the
+  command says so, does not open the browser, prints the URL and asks for the code. Other bind
+  errors behave as before.
+- **Script master time limit (J6).** A script-master download must finish within 5 minutes of the
+  request, response headers and body together, on both clients. Past it the call throws
+  `RequestTimeoutException`; a failed re-check keeps the saved file.
+
 ## [2.1.1] — 2026-11-29
 
 ### Fixed

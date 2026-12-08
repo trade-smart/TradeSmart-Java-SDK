@@ -206,7 +206,7 @@ class RequestNamesVectorsTest {
         group == null
             ? 101
             : switch (group) {
-              case "place_order" -> 10;
+              case "orders" -> 10;
               case "option_chain" -> 5;
               default -> 100;
             };
@@ -301,6 +301,10 @@ class RequestNamesVectorsTest {
         .isEqualTo(expected.get("body"));
   }
 
+  private static final java.util.Set<String> ORDERS_GROUP =
+      java.util.Set.of(
+          "PlaceOrder", "PlaceMultiOrder", "ModifyOrder", "CancelOrder", "ExitSNOOrder");
+
   @Test
   void onlyTheFifteenWritesAreStateChangingByName() {
     for (String name :
@@ -321,13 +325,7 @@ class RequestNamesVectorsTest {
             "ModifyIceBergOrder",
             "CancelIceBergOrder")) {
       assertThat(RequestNames.canonical(name.toLowerCase(java.util.Locale.ROOT)))
-          .isEqualTo(
-              new CanonicalName(
-                  name,
-                  true,
-                  name.equals("PlaceOrder") || name.equals("PlaceMultiOrder")
-                      ? "place_order"
-                      : null));
+          .isEqualTo(new CanonicalName(name, true, ORDERS_GROUP.contains(name) ? "orders" : null));
     }
     assertThat(RequestNames.canonical("GetQuotes").stateChanging()).isFalse();
     assertThat(RequestNames.canonical("tpseries"))

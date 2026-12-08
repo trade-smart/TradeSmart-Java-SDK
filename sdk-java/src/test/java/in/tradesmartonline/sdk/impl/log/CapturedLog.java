@@ -3,12 +3,11 @@ package in.tradesmartonline.sdk.impl.log;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.helpers.MessageFormatter;
 
 /**
  * An {@link SdkLog} whose lines are kept in memory for a test (every level enabled). The lines are
- * formatted and redacted exactly as {@link Slf4jSink} writes them. Thread-safe; one per test, so
- * tests running in parallel never see each other's lines.
+ * formatted, redacted and cleaned exactly as {@link Slf4jSink} writes them. Thread-safe; one per
+ * test, so tests running in parallel never see each other's lines.
  */
 public final class CapturedLog {
 
@@ -35,8 +34,7 @@ public final class CapturedLog {
 
               @Override
               public void write(SdkLog.Level level, String format, @Nullable Object[] args) {
-                String message = Redactor.redact(MessageFormatter.basicArrayFormat(format, args));
-                lines.add(new Line(level.name(), message));
+                lines.add(new Line(level.name(), Slf4jSink.format(format, args)));
               }
             });
   }

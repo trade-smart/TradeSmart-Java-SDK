@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -41,22 +42,27 @@ public final class Redactor {
    */
   static final int MAX_DEPTH = 1000;
 
-  /** Keys whose values are secrets, lower case; compared case-insensitively. */
+  /**
+   * Keys whose values are secrets, in normalised form: lower case with {@code _} and {@code -}
+   * removed, so {@code secretKey}, {@code SecretKey}, {@code SECRET_KEY} and {@code secret-key} are
+   * the same key ({@link #isSensitiveKey}).
+   */
   private static final Set<String> SENSITIVE_KEYS =
       Set.of(
           "authorization",
-          "access_token",
           "accesstoken",
           "susertoken",
-          "refresh_token",
+          "refreshtoken",
           "checksum",
           "code",
-          "secret_key",
-          "app_key",
+          "secretkey",
+          "appkey",
           "password");
 
+  /** The text alternation: each key with an optional {@code _} or {@code -} between its letters. */
   private static final String KEYS_ALT =
-      String.join("|", SENSITIVE_KEYS.stream().sorted().toList());
+      SENSITIVE_KEYS.stream().sorted().map(Redactor::keySource).collect(Collectors.joining("|"));
+
   // Python's re is Unicode-aware for str patterns (\s, \b and IGNORECASE); these flags match it.
   private static final int FLAGS =
       Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS;
@@ -69,9 +75,21 @@ public final class Redactor {
 
   private Redactor() {}
 
-  /** Whether {@code key} names a secret (any case). */
+  /** Whether {@code key} names a secret, in any case and with or without {@code _} or {@code -}. */
   public static boolean isSensitiveKey(String key) {
-    return SENSITIVE_KEYS.contains(key.toLowerCase(Locale.ROOT));
+    return SENSITIVE_KEYS.contains(key.toLowerCase(Locale.ROOT).replace("_", "").replace("-", ""));
+  }
+
+  /** A regex source for one normalised key, allowing {@code _} or {@code -} between its letters. */
+  private static String keySource(String name) {
+    StringBuilder out = new StringBuilder(name.length() * 6);
+    for (int i = 0; i < name.length(); i++) {
+      if (i > 0) {
+        out.append("[_-]?");
+      }
+      out.append(name.charAt(i)); // the names are ASCII letters
+    }
+    return out.toString();
   }
 
   /** {@code text} with every secret pattern of §13 masked. */

@@ -17,6 +17,7 @@
  * │   ├── NotFoundException
  * │   ├── ServerException
  * │   └── OrderRejectedException
+ * │       └── PriceBandException
  * └── ResponseParseException
  * </pre>
  *

@@ -15,8 +15,12 @@ import org.jspecify.annotations.Nullable;
  */
 public final class RequestNames {
 
-  /** The rate group of {@code PlaceOrder} and {@code PlaceMultiOrder} (§3.4 "orders"). */
-  public static final String PLACE_ORDER_GROUP = "place_order";
+  /**
+   * The orders rate group (§3.4): {@code PlaceOrder}, {@code PlaceMultiOrder}, {@code ModifyOrder},
+   * {@code CancelOrder} and {@code ExitSNOOrder} share one client-side order limit. GTT, OCO and
+   * iceberg calls are not in it. Named {@code place_order} before 2026-12-05.
+   */
+  public static final String ORDERS_GROUP = "orders";
 
   /** The rate group of {@code GetQuotes} and {@code GetQuotesMultiple}. */
   public static final String QUOTES_GROUP = "quotes";
@@ -50,8 +54,11 @@ public final class RequestNames {
 
   private static final Map<String, String> RATE_GROUPS =
       Map.of(
-          "PlaceOrder", PLACE_ORDER_GROUP,
-          "PlaceMultiOrder", PLACE_ORDER_GROUP,
+          "PlaceOrder", ORDERS_GROUP,
+          "PlaceMultiOrder", ORDERS_GROUP,
+          "ModifyOrder", ORDERS_GROUP,
+          "CancelOrder", ORDERS_GROUP,
+          "ExitSNOOrder", ORDERS_GROUP,
           "GetQuotes", QUOTES_GROUP,
           "GetQuotesMultiple", QUOTES_GROUP,
           "TPSeries", TPSERIES_GROUP,
@@ -71,8 +78,8 @@ public final class RequestNames {
    *     name as given
    * @param stateChanging whether the name itself is state-changing (a caller may still mark any
    *     call state-changing)
-   * @param rateGroup {@code "place_order"}, {@code "quotes"}, {@code "tpseries"}, {@code
-   *     "option_chain"} ({@code GetOptionChain}), or {@code null} for no client-side limit
+   * @param rateGroup {@code "orders"}, {@code "quotes"}, {@code "tpseries"}, {@code "option_chain"}
+   *     ({@code GetOptionChain}), or {@code null} for no client-side limit
    */
   public record CanonicalName(String endpoint, boolean stateChanging, @Nullable String rateGroup) {}
 

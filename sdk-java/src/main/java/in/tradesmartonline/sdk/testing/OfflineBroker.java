@@ -67,9 +67,10 @@ import org.jspecify.annotations.Nullable;
  * JVM running.
  *
  * <p>Reads keep the production retry count with a 1 ms back-off, so a retried drill costs no real
- * time; orders are never retried; the client-side order rate limit (10 a second, 200 a minute,
- * waits capped at 1 s) still applies, so a test placing more than 200 orders a minute builds its
- * client with a larger {@code orderRateLimitMaxWait}. Thread-safe.
+ * time; orders are never retried; the client-side order rate limit (10 a second, 600 a minute,
+ * place, modify, cancel and exit counted, waits capped at 1 s) still applies, so a test making more
+ * than 600 order calls a minute builds its client with a larger {@code orderRateLimitMaxWait}.
+ * Thread-safe.
  *
  * @since 2.1.0
  */

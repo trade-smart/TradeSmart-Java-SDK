@@ -880,7 +880,8 @@ public final class Driver {
               + "\" is not a valid environment name (use lower-case letters, digits and hyphens"
               + " only)");
     }
-    // Only the harness sets it (the owner's mock-only rate switch); unset, the SDK default stands.
+    // Only the harness sets it (the owner's mock-only rate switch); unset, the SDK default stands
+    // (600 order calls a minute: place, modify, cancel and exit together).
     // The per-second limit stays the SDK's.
     String rateText = given.get(ORDER_RATE_ENV);
     Integer rate = rateText == null ? null : orderRate(rateText);
@@ -1083,7 +1084,8 @@ public final class Driver {
             }
             options.onSent().run();
           },
-          options.idleBodyTimeout());
+          options.idleBodyTimeout(),
+          options.totalTimeout());
     }
 
     private void record(PreparedRequest request, RawResponse response) {

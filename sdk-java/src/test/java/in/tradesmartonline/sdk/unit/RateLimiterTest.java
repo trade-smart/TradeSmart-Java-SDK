@@ -34,7 +34,7 @@ import org.junit.jupiter.api.Test;
  */
 class RateLimiterTest {
 
-  private static final String ORDERS = "place_order";
+  private static final String ORDERS = "orders";
   private static final Duration SECOND = Duration.ofSeconds(1);
 
   private final MutableClock clock = new MutableClock();
@@ -137,25 +137,26 @@ class RateLimiterTest {
   }
 
   @Test
-  void twoHundredOrdersPerMinuteHoldAndTheRefusalRecordsNothing() {
-    RateLimiter limiter = limiter(ClientConfig.defaults());
-    for (int i = 0; i < 200; i++) {
+  void sixHundredOrdersPerMinuteHoldAndTheRefusalRecordsNothing() {
+    RateLimiter limiter =
+        limiter(ClientConfig.builder().algoId("111111").orderRateLimitPerSecond(30).build());
+    for (int i = 0; i < 600; i++) {
       limiter.acquire(ORDERS, "PlaceOrder");
-      clock.advance(Duration.ofMillis(100));
+      clock.advance(Duration.ofMillis(50));
     }
     assertThat(sleeper.sleeps()).isEmpty();
-    assertThat(clock.instant()).isEqualTo(start.plusSeconds(20));
+    assertThat(clock.instant()).isEqualTo(start.plusSeconds(30));
 
     RateLimitException e =
         catchThrowableOfType(RateLimitException.class, () -> limiter.acquire(ORDERS, "PlaceOrder"));
 
-    assertThat(e).hasMessage("client-side rate limit for place_order (200 per minute)");
-    assertThat(e.retryAfter()).isEqualTo(Duration.ofSeconds(40));
+    assertThat(e).hasMessage("client-side rate limit for orders (600 per minute)");
+    assertThat(e.retryAfter()).isEqualTo(Duration.ofSeconds(30));
     assertThat(e.httpStatus()).isNull();
     assertThat(e.endpoint()).isEqualTo("PlaceOrder");
     assertThat(sleeper.sleeps()).isEmpty();
 
-    // Had the refused call been recorded, the 200-call window would now start at 0.1 s.
+    // Had the refused call been recorded, the 600-call window would now start at 0.05 s.
     clock.set(start.plusSeconds(60));
     limiter.acquire(ORDERS, "PlaceOrder");
     assertThat(sleeper.sleeps()).isEmpty();
@@ -163,15 +164,21 @@ class RateLimiterTest {
 
   @Test
   void theMinuteWindowIsWaitedForWhenTheMaxWaitAllowsIt() {
-    RateLimiter limiter = limiter(ClientConfig.builder().orderRateLimitMaxWait(60).build());
-    for (int i = 0; i < 200; i++) {
+    RateLimiter limiter =
+        limiter(
+            ClientConfig.builder()
+                .algoId("111111")
+                .orderRateLimitPerSecond(30)
+                .orderRateLimitMaxWait(60)
+                .build());
+    for (int i = 0; i < 600; i++) {
       limiter.acquire(ORDERS, "PlaceOrder");
-      clock.advance(Duration.ofMillis(100));
+      clock.advance(Duration.ofMillis(50));
     }
 
     limiter.acquire(ORDERS, "PlaceOrder");
 
-    assertThat(sleeper.sleeps()).containsExactly(Duration.ofSeconds(40));
+    assertThat(sleeper.sleeps()).containsExactly(Duration.ofSeconds(30));
   }
 
   @Test
@@ -187,7 +194,7 @@ class RateLimiterTest {
     RateLimitException e =
         catchThrowableOfType(
             RateLimitException.class, () -> limiter.acquire(ORDERS, "PlaceMultiOrder"));
-    assertThat(e).hasMessage("client-side rate limit for place_order (7 per minute)");
+    assertThat(e).hasMessage("client-side rate limit for orders (7 per minute)");
     assertThat(e.retryAfter()).isEqualTo(Duration.ofSeconds(59));
     assertThat(e.endpoint()).isEqualTo("PlaceMultiOrder");
   }
@@ -201,7 +208,7 @@ class RateLimiterTest {
     RateLimitException e =
         catchThrowableOfType(RateLimitException.class, () -> limiter.acquire(ORDERS, "PlaceOrder"));
 
-    assertThat(e).hasMessage("client-side rate limit for place_order (10 per second)");
+    assertThat(e).hasMessage("client-side rate limit for orders (10 per second)");
     assertThat(e.retryAfter()).isEqualTo(Duration.ofMillis(750));
     assertThat(e.httpStatus()).isNull();
     assertThat(e.endpoint()).isEqualTo("PlaceOrder");
@@ -229,7 +236,7 @@ class RateLimiterTest {
 
     assertThatThrownBy(() -> limiter.acquire(ORDERS, "PlaceOrder"))
         .isInstanceOf(RateLimitException.class)
-        .hasMessage("client-side rate limit for place_order (10 per second)");
+        .hasMessage("client-side rate limit for orders (10 per second)");
     assertThat(sleeper.sleeps()).isEmpty();
   }
 
@@ -309,7 +316,7 @@ class RateLimiterTest {
   @Test
   void anUnknownGroupIsAProgrammingError() {
     RateLimiter limiter = limiter(ClientConfig.defaults());
-    assertThatThrownBy(() -> limiter.acquire("orders", "PlaceOrder"))
+    assertThatThrownBy(() -> limiter.acquire("place_order", "PlaceOrder"))
         .isInstanceOf(IllegalArgumentException.class);
   }
 

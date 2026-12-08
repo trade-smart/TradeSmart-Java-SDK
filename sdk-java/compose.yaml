@@ -137,7 +137,7 @@ services:
   # registered with TradeSmart stays http://127.0.0.1:8080/callback. The login (and the keys it
   # saves, credentials.json, owner-only, not encrypted) goes to the tradesmart-login volume,
   # shared with the Python and JavaScript SDKs' compose projects; remove it with
-  #   docker compose run --rm dev java -jar target/tradesmart-2.1.1.jar logout
+  #   docker compose run --rm dev java -jar target/tradesmart-2.2.0.jar logout
   # (add --forget-keys to remove the saved keys too).
   login:
     <<: *sdk
@@ -148,7 +148,7 @@ services:
     image: tradesmart-java-dev:jdk25
     ports:
       - "127.0.0.1:8080:8080"
-    entrypoint: ["java", "-jar", "target/tradesmart-2.1.1.jar", "login", "--listen-host", "0.0.0.0"]
+    entrypoint: ["java", "-jar", "target/tradesmart-2.2.0.jar", "login", "--listen-host", "0.0.0.0"]
 
 volumes:
   m2:

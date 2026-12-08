@@ -97,6 +97,57 @@ class RedactorTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
+        "secretKey",
+        "SecretKey",
+        "SECRET_KEY",
+        "secret-key",
+        "appKey",
+        "refreshToken",
+        "refresh_token",
+        "accessToken",
+        "access-token",
+        "susertoken",
+        "Authorization",
+        "checksum",
+        "code",
+        "password"
+      })
+  void aSecretKeyIsHiddenInAnySpelling(String key) {
+    assertThat(Redactor.isSensitiveKey(key)).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"secret", "keys", "codes", "appkeys", "user_id", "uid"})
+  void aKeyThatOnlyLooksLikeASecretIsNotOne(String key) {
+    assertThat(Redactor.isSensitiveKey(key)).isFalse();
+  }
+
+  @Test
+  void aMapMasksOnlyTheSecretSpelling() {
+    Map<String, Object> out = Redactor.redactMap(Map.of("secretKey", "s", "uid", "u"));
+    assertThat(out).containsEntry("secretKey", "***").containsEntry("uid", "u");
+  }
+
+  @Test
+  void textPairsAndJsonPairsAreMaskedInAnySpelling() {
+    assertThat(Redactor.redact("secretKey=abc&x=1")).isEqualTo("secretKey=***&x=1");
+    assertThat(Redactor.redact("refresh-token=abc")).isEqualTo("refresh-token=***");
+    assertThat(Redactor.redact("{\"appKey\": \"abc\"}")).isEqualTo("{\"appKey\": \"***\"}");
+    assertThat(Redactor.redact("{\"Access-Token\":\"abc\"}"))
+        .isEqualTo("{\"Access-Token\":\"***\"}");
+    assertThat(Redactor.redact("codes=1")).isEqualTo("codes=1");
+  }
+
+  @Test
+  void aKeyInsideALongerWordIsKeptAsBefore() {
+    // Today's output, unchanged by the new spellings: the key must start a word.
+    assertThat(Redactor.redact("x_secretKey=abc")).isEqualTo("x_secretKey=abc");
+    assertThat(Redactor.redact("secretKeys=abc")).isEqualTo("secretKeys=abc");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
         "",
         "PlaceOrder failed: Insufficient margin",
         "{\"stat\":\"Ok\",\"norenordno\":\"26111500000123\"}",

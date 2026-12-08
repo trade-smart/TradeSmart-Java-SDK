@@ -20,7 +20,8 @@ import org.jspecify.annotations.Nullable;
  * <table>
  *   <caption>Groups (the names are the contract's rate groups)</caption>
  *   <tr><th>Group</th><th>Endpoints</th><th>Limits</th></tr>
- *   <tr><td>{@code place_order}</td><td>{@code PlaceOrder}, {@code PlaceMultiOrder}</td>
+ *   <tr><td>{@code orders}</td><td>{@code PlaceOrder}, {@code PlaceMultiOrder}, {@code
+ *       ModifyOrder}, {@code CancelOrder}, {@code ExitSNOOrder}</td>
  *       <td>{@code order_rate_limit_per_second} / 1 s and {@code order_rate_limit_per_minute} /
  *       60 s</td></tr>
  *   <tr><td>{@code quotes}</td><td>{@code GetQuotes}, {@code GetQuotesMultiple}</td>
@@ -43,7 +44,7 @@ import org.jspecify.annotations.Nullable;
 public final class RateLimiter {
 
   /** The orders group: the only one whose wait is capped. */
-  private static final String ORDERS = "place_order";
+  private static final String ORDERS = "orders";
 
   private static final long SECOND = 1_000_000_000L;
   private static final long MINUTE = 60 * SECOND;
@@ -88,7 +89,7 @@ public final class RateLimiter {
    * Takes a slot in {@code rateGroup}, waiting for it in {@code wait} mode. Called before every
    * attempt, retries included.
    *
-   * @param rateGroup {@code place_order}, {@code quotes}, {@code tpseries} or {@code option_chain};
+   * @param rateGroup {@code orders}, {@code quotes}, {@code tpseries} or {@code option_chain};
    *     {@code null} for an endpoint without a limit (then this returns at once)
    * @param endpoint the endpoint name, such as {@code PlaceOrder}, for the exception
    * @throws RateLimitException in {@code raise} mode, or when an order would wait longer than

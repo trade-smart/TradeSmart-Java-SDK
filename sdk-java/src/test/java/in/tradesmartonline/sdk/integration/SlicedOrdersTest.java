@@ -11,6 +11,7 @@ import in.tradesmartonline.sdk.enums.Exchange;
 import in.tradesmartonline.sdk.errors.ConfigurationException;
 import in.tradesmartonline.sdk.errors.OrderRejectedException;
 import in.tradesmartonline.sdk.errors.OrderStatusUnknownException;
+import in.tradesmartonline.sdk.errors.PriceBandException;
 import in.tradesmartonline.sdk.errors.RateLimitException;
 import in.tradesmartonline.sdk.models.SlicedOrderResult;
 import in.tradesmartonline.sdk.params.PlaceOrderParams;
@@ -255,13 +256,45 @@ class SlicedOrdersTest {
       assertThat(result.placedQuantity()).isEqualTo(1755);
       assertThat(result.unsentQuantity()).isEqualTo(2210); // the rejected 1755 and the unsent 455
       assertThat(result.sliceQuantities()).containsExactly(1755L, 1755L, 455L);
-      assertThat(result.error()).isInstanceOf(OrderRejectedException.class);
+      assertThat(result.error()).isExactlyInstanceOf(OrderRejectedException.class);
     }
     assertThat(endpoints()).containsExactly("zip", "GetSecurityInfo", "PlaceOrder", "PlaceOrder");
     assertThat(h.orders.messages("WARN"))
         .contains(
             "place_sliced_order stopped (OrderRejectedException): 1/3 slices placed, quantity"
                 + " 1755 placed, 2210 unsent");
+  }
+
+  private static final String LPP_REFUSED =
+      "{\"stat\":\"Not_Ok\",\"emsg\":\"17070: The Price is out of the current LPP range.\","
+          + "\"request_time\":\"10:00:00 10-11-2026\"}";
+
+  @Test
+  void aPriceBandSliceIsRecordedAsAPriceBandExceptionAndNothingMoreIsSent() throws IOException {
+    replies(InMemoryTransport.ok(placed("1001")), InMemoryTransport.ok(LPP_REFUSED));
+    try (TradeSmart ts = sync()) {
+      SlicedOrderResult result = ts.placeSlicedOrder(order(3965));
+
+      assertThat(result.complete()).isFalse();
+      assertThat(result.orderIds()).containsExactly("1001");
+      assertThat(result.sliceQuantities()).containsExactly(1755L, 1755L, 455L);
+      assertThat(result.error()).isExactlyInstanceOf(PriceBandException.class);
+      assertThat(result.error()).isInstanceOf(OrderRejectedException.class);
+    }
+    assertThat(endpoints()).containsExactly("zip", "GetSecurityInfo", "PlaceOrder", "PlaceOrder");
+    assertThat(placeOrderBodies()).hasSize(2);
+  }
+
+  @Test
+  void aPriceBandSliceIsRecordedOnTheAsyncClientToo() throws Exception {
+    replies(InMemoryTransport.ok(placed("1001")), InMemoryTransport.ok(LPP_REFUSED));
+    try (AsyncTradeSmart ts = async()) {
+      SlicedOrderResult result = ts.placeSlicedOrder(order(3965)).get(30, TimeUnit.SECONDS);
+
+      assertThat(result.orderIds()).containsExactly("1001");
+      assertThat(result.error()).isExactlyInstanceOf(PriceBandException.class);
+    }
+    assertThat(endpoints()).containsExactly("zip", "GetSecurityInfo", "PlaceOrder", "PlaceOrder");
   }
 
   @Test
@@ -596,10 +629,47 @@ class SlicedOrdersTest {
                 assertThat(e.endpoint()).isEqualTo("PlaceOrder");
                 assertThat(e.httpStatus()).isNull();
                 assertThat(e.retryAfter()).isEqualTo(Duration.ofSeconds(60));
-                assertThat(e.getMessage()).contains("(3 per minute)");
+                assertThat(e.getMessage())
+                    .contains("client-side rate limit for orders (3 per minute)");
               });
     }
     assertThat(endpoints()).containsExactly("PlaceOrder", "zip", "GetSecurityInfo");
+  }
+
+  /**
+   * Cancels share the orders window (sdk-behaviour.md §3.4): 590 cancels leave 10 slots of 600, so
+   * a 20-slice order is refused before its first slice. The 10th-oldest cancel leaves the minute at
+   * 60.45 s; now is 58.5 s, so the wait is 1.95 s, more than the 1 s cap.
+   */
+  @Test
+  void theUpFrontRoomCountsCancels() throws IOException {
+    for (int i = 0; i < 590; i++) {
+      h.transport.reply(
+          InMemoryTransport.ok("{\"stat\":\"Ok\",\"request_time\":\"10:00:00 10-11-2026\"}"));
+    }
+    replies();
+    Instant start = h.limiterClock.instant();
+    try (TradeSmart ts = sync()) {
+      for (int i = 0; i < 590; i++) { // 10 a second, each second's 10 within its first half
+        h.limiterClock.set(start.plusMillis((i / 10) * 1000L + (i % 10) * 50L));
+        ts.cancelOrder("26120500000001");
+      }
+      h.limiterClock.set(start.plusMillis(58_500));
+      assertThatThrownBy(() -> ts.placeSlicedOrder(order(20 * 1755L)))
+          .isInstanceOfSatisfying(
+              RateLimitException.class,
+              e -> {
+                assertThat(e.getMessage())
+                    .contains("client-side rate limit for orders (600 per minute)");
+                assertThat(e.endpoint()).isEqualTo("PlaceOrder");
+                assertThat(e.httpStatus()).isNull();
+                assertThat(e.retryAfter()).isEqualTo(Duration.ofMillis(1950));
+              });
+    }
+    List<String> names = endpoints();
+    assertThat(names).hasSize(592);
+    assertThat(names.subList(590, 592)).containsExactly("zip", "GetSecurityInfo");
+    assertThat(names).doesNotContain("PlaceOrder");
   }
 
   @Test

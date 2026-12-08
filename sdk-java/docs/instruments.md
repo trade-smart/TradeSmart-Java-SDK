@@ -56,7 +56,9 @@ System.out.println(file); // ./data/NFO_symbols.txt
   ([Deviations](deviations.md#script-master-downloads)); a download changes nothing on the server.
 - **Timeouts.** The connect timeout covers opening the connection and `readTimeout` the wait for the
   response headers; then `readTimeout` is the longest pause **between two parts of the body**, not a
-  limit on the whole download, so a large file on a slow line still completes.
+  limit on the whole download, so a large file on a slow line still completes. One overall limit
+  applies as well: the download (headers and body together) must finish within 5 minutes of the
+  request, else `RequestTimeoutException`; a failed re-check keeps the saved file.
 - `downloadInstruments(exchange, params)` only downloads and returns the file's `Path`.
 - A cached file that is not valid UTF-8 text or a valid script master (for example a damaged download)
   throws `ResponseParseException`; delete it and call again. A file that cannot be saved (a folder

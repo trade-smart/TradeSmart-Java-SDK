@@ -95,6 +95,52 @@ client.exitOrder("THE_CO_OR_BO_ORDER_ID", Product.CO); // only for CO and BO ord
 
 Order ids are `String`s, so ids such as `"00022"` keep their zeros.
 
+### Price-band refusals
+
+When `placeOrder`, `modifyOrder` or `exitOrder` (and `PlaceMultiOrder` through `request()`) is
+refused because the price is outside the allowed band, the SDK throws `PriceBandException`, a
+subclass of `OrderRejectedException`: code that catches `OrderRejectedException` still catches it.
+TradeSmart sends no error code for this, so the SDK recognises the texts seen in its responses
+(ASCII letter case ignored): the exchange's LPP band (`... out of the current LPP range`,
+`... IS BEYOND LPP LIMIT`) and the circuit limits (`RED:RULE:{Check circuit limit ...}`,
+`... BEYOND CIRCUIT LIMITS ...`). Any other refusal stays `OrderRejectedException`, and the GTT,
+OCO and cancel calls never throw `PriceBandException`. Like every refusal it is definitive:
+nothing was placed and nothing is retried. In `placeSlicedOrder` a price-band slice is recorded as
+the result's `error()` and no further slice is sent.
+
+```java
+try {
+  String orderId =
+      client.placeOrder(
+          PlaceOrderParams.builder()
+              .exchange(Exchange.NFO)
+              .tradingsymbol("NIFTY26DEC26000CE")
+              .quantity(65)
+              .transactionType(TransactionType.SELL)
+              .product(Product.NRML)
+              .orderType(OrderType.LIMIT)
+              .price("0.10")
+              .build());
+} catch (PriceBandException e) { // LPP band or circuit limit: re-price before sending again
+  System.err.println("price band: " + e.emsg());
+} catch (OrderRejectedException e) { // any other refusal (margin, market closed, ...)
+  System.err.println("rejected: " + e.emsg());
+}
+```
+
+The same text can also arrive after the order was acknowledged, as the `rejectReason()` of a
+`REJECTED` order in the book. `Rejections.kind(text)` classifies it: `"price_band"` for a
+price-band text, else `null` (also for a `null` or empty text).
+
+```java
+for (Order order : client.orders()) {
+  if (OrderStatus.REJECTED.equals(order.status())
+      && Rejections.PRICE_BAND.equals(Rejections.kind(order.rejectReason()))) {
+    System.out.println(order.orderId() + " refused for its price: " + order.rejectReason());
+  }
+}
+```
+
 ### Cover and bracket orders
 
 A cover order (`Product.CO`) needs `bookLossPrice`; a bracket order (`Product.BO`) needs
@@ -293,7 +339,8 @@ try {
 
 Rules that keep you out of duplicate orders:
 
-1. Never wrap an order call in your own retry loop.
+1. Never wrap an order call in your own retry loop (a client-side `RateLimitException` is the one
+   safe resend: nothing was sent).
 2. After `OrderStatusUnknownException` (or a `CancellationException` from an interrupt), look for
    the tag **before** deciding anything. Found: the order exists, follow it. Not found: look again a
    little later; place a new order only when you are sure the first one does not exist (and give it
@@ -307,12 +354,26 @@ Rules that keep you out of duplicate orders:
 TradeSmart documents `PlaceOrder` at 30 per second and 600 per minute, but most client accounts are
 limited to **10 orders per second**; a higher rate needs an exchange-approved strategy with an algo
 ID. The SDK enforces 10 per second by default, per client, so use one client per account and
-process (a client is thread-safe: share it between threads). The default per-minute cap is **200**
-per rolling 60 seconds. In the default `"wait"` mode an order waits for a free slot for at most
+process (a client is thread-safe: share it between threads).
+
+TradeSmart also enforces a per-minute cap of **600 order calls per user**, and it counts
+**modifications and cancellations too**. The SDK therefore counts `placeOrder`, `modifyOrder`,
+`cancelOrder` and `exitOrder` (and every slice of `placeSlicedOrder`) together, in both the
+per-second and the per-minute window: `orderRateLimitPerMinute` defaults to **600** per rolling 60
+seconds. In the default `"wait"` mode an order call waits for a free slot for at most
 `orderRateLimitMaxWait` (1 second); if it would have to wait longer it throws `RateLimitException`
 and is **not sent**, so a stale order is never placed late. With `rateLimitMode("raise")` it throws
-at once. `RateLimitException.retryAfter()` is a `Duration` (or `null`). Modify, cancel and the other
-order calls have no rate limit. Details: [Configuration](configuration.md#rate-limits-and-retries).
+at once. `RateLimitException.retryAfter()` is a `Duration` (or `null`) and the message names the
+window, for example `client-side rate limit for orders (600 per minute)` or `(10 per second)`. If
+your account is still on a lower limit (the server refuses with "... exceeds Limit 200 for user"),
+lower the setting, for example `ClientConfig.builder().orderRateLimitPerMinute(200)`. GTT, OCO and
+iceberg calls are not counted.
+
+**A cancel can wait or be refused.** Because cancels share the count, a `cancelOrder` (or
+`modifyOrder`, `exitOrder`) in a heavy burst can wait up to `orderRateLimitMaxWait` or throw
+`RateLimitException` without being sent. Code that cancels in a hurry, such as a risk exit, should
+catch `RateLimitException` on a cancel and send it again after `retryAfter()`: nothing was sent, so
+sending it again is safe. Details: [Configuration](configuration.md#rate-limits-and-retries).
 
 ### Algo ID
 
@@ -365,7 +426,8 @@ try {
 Problems that can be found before anything is sent throw first: `IllegalArgumentException` for the
 contract, lot size, freeze quantity, quantity or slice limits; `RequestValidationException` for a bad
 order parameter; `ConfigurationException` when the rate-limit settings would stop the order
-part-way; `RateLimitException` when the current minute has no room for all the slices. Messages name
+part-way; `RateLimitException` when the current minute has no room for all the slices (the modifies, cancels
+and exits of the last 60 seconds take room too). Messages name
 settings by the contract's snake_case names (`max_slices`, `order_rate_limit_per_minute`).
 
 Sending stops at the first failure. A definite one comes back as a result with `complete()` false and

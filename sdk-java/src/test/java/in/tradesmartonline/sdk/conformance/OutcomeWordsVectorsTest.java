@@ -12,6 +12,7 @@ import in.tradesmartonline.sdk.params.RequestParams;
 import in.tradesmartonline.sdk.support.Harness;
 import in.tradesmartonline.sdk.support.InMemoryTransport;
 import in.tradesmartonline.sdk.support.VectorCalls;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -73,6 +74,7 @@ class OutcomeWordsVectorsTest {
         ClientConfig.builder()
             .rateLimitMode((String) input.get("rate_limit_mode"))
             .orderRateLimitMaxWait(number(input.get("order_rate_limit_max_wait")))
+            .orderRateLimitPerMinute((int) number(input.get("order_rate_limit_per_minute")))
             .build();
     TradeSmart.Options.Builder options = TradeSmart.Options.builder().config(config);
     switch ((String) input.get("token")) {
@@ -114,6 +116,7 @@ class OutcomeWordsVectorsTest {
           ts.request("PlaceOrder", Map.of("exch", "NSE"), placeOrderFlag());
         }
         reset(h);
+        moveClock(h, input);
         if (Boolean.TRUE.equals(input.get("closed"))) {
           ts.close();
         }
@@ -133,6 +136,7 @@ class OutcomeWordsVectorsTest {
               .get(10, TimeUnit.SECONDS);
         }
         reset(h);
+        moveClock(h, input);
         if (Boolean.TRUE.equals(input.get("closed"))) {
           ts.close();
         }
@@ -158,12 +162,24 @@ class OutcomeWordsVectorsTest {
         .isEqualTo((int) number(expected.get("requests")));
     Object info = expected.get("info");
     assertThat(h.outcomeLines()).isEqualTo(info == null ? List.of() : List.of(info));
+    Object message = expected.get("message");
+    if (message != null) {
+      assertThat(error).as("the refusal").isNotNull();
+      assertThat(error).hasMessage((String) message);
+    }
     Object warning = expected.get("warning");
     assertThat(h.outcomeWarnings()).isEqualTo(warning == null ? List.of() : List.of(warning));
   }
 
   private static RequestParams placeOrderFlag() {
     return RequestParams.builder().stateChanging(true).build();
+  }
+
+  /**
+   * Moves the frozen limiter clock to the case's {@code call_at} seconds (prior orders ran at 0).
+   */
+  private static void moveClock(Harness h, Map<?, ?> input) {
+    h.limiterClock.advance(Duration.ofSeconds((long) number(input.get("call_at"))));
   }
 
   private static void reset(Harness h) {

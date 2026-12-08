@@ -12,9 +12,13 @@ import in.tradesmartonline.sdk.impl.auth.SavedKeys;
 import in.tradesmartonline.sdk.impl.auth.StoredLogin;
 import in.tradesmartonline.sdk.impl.auth.TokenFile;
 import in.tradesmartonline.sdk.impl.call.ClientCore;
+import in.tradesmartonline.sdk.impl.log.ServerText;
 import in.tradesmartonline.sdk.impl.types.Whitespace;
 import java.io.IOException;
+import java.net.BindException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.file.AccessDeniedException;
@@ -154,7 +158,7 @@ public final class Login {
       } catch (CancellationException e) {
         throw new CliIo.Cancelled();
       } catch (TradeSmartException e) { // SDK messages never contain secrets
-        io.err().println("Login failed: " + e.getMessage());
+        io.err().println("Login failed: " + ServerText.clean(String.valueOf(e.getMessage())));
         savedKeysHint(io, keys, clientId, keysPath, forget);
         return Cli.EXIT_FAILED;
       }
@@ -166,7 +170,7 @@ public final class Login {
         io.err()
             .println(
                 "This login belongs to account "
-                    + account
+                    + ServerText.clean(account, ServerText.VALUE_LIMIT)
                     + ", not "
                     + clientId
                     + " - nothing was saved.");
@@ -201,7 +205,12 @@ public final class Login {
     String user = token.uname() != null && !token.uname().isEmpty() ? token.uname() : clientId;
     io.out()
         .println(
-            "Logged in as " + user + " (" + firstNonEmpty(token.userId(), null, clientId) + ").");
+            "Logged in as "
+                + ServerText.clean(user, ServerText.VALUE_LIMIT)
+                + " ("
+                + ServerText.clean(
+                    firstNonEmpty(token.userId(), null, clientId), ServerText.VALUE_LIMIT)
+                + ").");
     io.out()
         .println(
             "The token is valid until "
@@ -268,21 +277,44 @@ public final class Login {
                   + "). The account check still refuses a token issued to another account.");
     }
     CallbackServer server = null;
+    boolean busy = false;
     try {
       server = io.callbackServers().start(ipv4(host), port);
+      server.onNotice(line -> io.err().println(line));
     } catch (IOException e) {
-      io.err()
-          .println(
-              "Cannot listen on "
-                  + host
-                  + ":"
-                  + port
-                  + " ("
-                  + reason(e)
-                  + "); paste the code instead.");
+      // A bind failure alone is not "busy" (a listen address the machine does not own, a port
+      // that needs a privilege): only a program actually answering there is. The error's message
+      // is never matched (it is localised on Windows).
+      if (e instanceof BindException && listening(host, port)) {
+        busy = true;
+        // The redirect would reach that program (with the code): no browser is opened for it.
+        io.err()
+            .println(
+                "Cannot use port "
+                    + port
+                    + ": another program is listening on "
+                    + host
+                    + ":"
+                    + port
+                    + ", so the redirect after the login would reach it. The browser is not opened."
+                    + " Stop that program and run `"
+                    + Cli.PROG
+                    + " login` again, or open the URL below, log in and paste the code from the"
+                    + " address bar.");
+      } else {
+        io.err()
+            .println(
+                "Cannot listen on "
+                    + host
+                    + ":"
+                    + port
+                    + " ("
+                    + reason(e)
+                    + "); paste the code instead.");
+      }
     }
     try {
-      if (io.openBrowser(url)) {
+      if (!busy && io.openBrowser(url)) {
         io.out().println("Your browser shows the TradeSmart login page; log in there.");
       } else if (server != null) {
         io.out()
@@ -327,6 +359,20 @@ public final class Login {
       }
     }
     return pasteCode(io);
+  }
+
+  /**
+   * Whether a program accepts a TCP connection at {@code host:port} (a wildcard listen address is
+   * probed on loopback). A short connect probe: it sends nothing.
+   */
+  private static boolean listening(String host, int port) {
+    String target = "0.0.0.0".equals(host) ? Args.LOOPBACK : host;
+    try (Socket probe = new Socket()) {
+      probe.connect(new InetSocketAddress(target, port), 300);
+      return true;
+    } catch (IOException | RuntimeException e) {
+      return false;
+    }
   }
 
   /** An IPv4 literal as an address, never looked up (the literal was checked by {@link Args}). */

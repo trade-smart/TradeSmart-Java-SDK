@@ -16,6 +16,7 @@ import in.tradesmartonline.sdk.impl.auth.TokenFile;
 import in.tradesmartonline.sdk.impl.call.ClientCore;
 import in.tradesmartonline.sdk.impl.call.Scheduler;
 import in.tradesmartonline.sdk.impl.log.SdkLog;
+import in.tradesmartonline.sdk.impl.log.ServerText;
 import in.tradesmartonline.sdk.impl.transport.Transport;
 import in.tradesmartonline.sdk.impl.transport.TransportWarnings;
 import in.tradesmartonline.sdk.impl.types.DoubleText;
@@ -824,7 +825,10 @@ public final class StreamEngine implements Connection.Events {
             ack -> {
               if (!Protocol.ackAccepted(ack.status())) {
                 throw new AuthenticationException(
-                    "WebSocket authentication rejected (s=" + ack.status() + ")",
+                    "WebSocket authentication rejected (s="
+                        + ServerText.redactAndClean(
+                            String.valueOf(ack.status()), ServerText.VALUE_LIMIT)
+                        + ")",
                     "WebSocket",
                     null,
                     null,

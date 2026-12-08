@@ -21,6 +21,7 @@ TradeSmartException
     ├── NotFoundException           HTTP 404
     ├── ServerException             HTTP 5xx on a read
     └── OrderRejectedException      Not_Ok on a write: the request was not accepted
+        └── PriceBandException      ... because the price is outside the LPP range or a circuit limit
 ```
 
 Three standard Java exceptions also appear:
@@ -51,6 +52,8 @@ try {
   System.err.println("Log in again"); // caught before APIException: it is a subclass
 } catch (RateLimitException e) {
   System.err.println("Wait " + e.retryAfter());
+} catch (PriceBandException e) {
+  System.err.println("Price outside the band: " + e.emsg()); // re-price before sending again
 } catch (OrderRejectedException e) {
   System.err.println(e.emsg()); // a definite refusal of a write
 } catch (OrderStatusUnknownException e) {
@@ -128,6 +131,7 @@ The SDK never retries a write, whatever the failure. See
 | --- | --- |
 | `RequestValidationException` | The order broke a rule; nothing was sent. `errors()` lists the wire keys. See [validation](orders.md#validation-before-sending) |
 | `OrderRejectedException` | TradeSmart or the exchange refused the request; read `emsg()` (insufficient funds, price outside the band, market closed, MARKET not allowed for API orders). Retrying will not help |
+| `PriceBandException` | An `OrderRejectedException` whose `emsg()` is an observed price-band text (an LPP range or a circuit limit) on `placeOrder`, `modifyOrder`, `exitOrder` or `PlaceMultiOrder`. Nothing was placed; send again only with a price inside the band. A GTT, OCO, iceberg or cancel refusal with such a text stays a plain `OrderRejectedException` |
 | `OrderStatusUnknownException` | The request may or may not have reached the exchange. **Do not resend.** Find the order by its tag in `orders()` (a GTT or OCO write: in `pendingGtts()`) |
 | `OrderRejectedException` `Invalid Oi` on `modifyGtt`, `cancelGtt`, `modifyOco` or `cancelOco` | The alert was already cancelled or no longer exists. Read `pendingGtts()` and `triggeredGtts()` for its current state |
 | `RateLimitException` with `httpStatus()` `null` | The SDK's own limiter: an order would have waited more than 1 s, or `rateLimitMode` is `"raise"`. Nothing was sent; wait `retryAfter()` |

@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Test;
 class VersionTest {
 
   /**
-   * The places a page names this SDK's version: the artifact or jar ({@code tradesmart:2.1.1},
-   * {@code tradesmart-2.1.1.jar}), the User-Agent ({@code tradesmart-java/2.1.1}), "Version 2.1.1"
+   * The places a page names this SDK's version: the artifact or jar ({@code tradesmart:2.2.0},
+   * {@code tradesmart-2.2.0.jar}), the User-Agent ({@code tradesmart-java/2.2.0}), "Version 2.2.0"
    * (bold or not), the Maven {@code <version>} of the {@code tradesmart} artifact and a value shown
    * for {@code Version.VERSION}. Other version numbers (dependencies, the Maven wrapper) do not
    * match.
@@ -34,8 +34,8 @@ class VersionTest {
           Pattern.compile("\\bVersion\\.VERSION\\b[^\\d\\n]*(\\d+\\.\\d+\\.\\d+)"));
 
   @Test
-  void theVersionIs210() {
-    assertThat(Version.VERSION).isEqualTo("2.1.1");
+  void theVersionIs220() {
+    assertThat(Version.VERSION).isEqualTo("2.2.0");
   }
 
   @Test

@@ -95,9 +95,9 @@ not set are zero. A value that is not a number, or an unknown field name, throws
 a `BigDecimal` or a number.
 
 Reads keep the production retry count with a 1 ms back-off, so a retried drill costs no real time;
-orders are never retried. The client-side order rate limit (10 a second, 200 a minute) still applies:
-a test that places more than 200 orders a minute builds its client with
-`broker.client(ClientConfig.builder().orderRateLimitMaxWait(...).build())`.
+orders are never retried. The client-side order rate limit (10 a second, 600 a minute, places,
+modifies, cancels and exits counted together) still applies: a test that makes more than 600 order
+calls a minute builds its client with `broker.client(ClientConfig.builder().orderRateLimitMaxWait(...).build())`.
 
 ### Failure drills
 

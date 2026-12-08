@@ -1,22 +1,26 @@
 package in.tradesmartonline.sdk.impl.call;
 
+import in.tradesmartonline.sdk.Rejections;
 import in.tradesmartonline.sdk.errors.APIException;
 import in.tradesmartonline.sdk.errors.AuthenticationException;
 import in.tradesmartonline.sdk.errors.NotFoundException;
 import in.tradesmartonline.sdk.errors.OrderRejectedException;
 import in.tradesmartonline.sdk.errors.OrderStatusUnknownException;
+import in.tradesmartonline.sdk.errors.PriceBandException;
 import in.tradesmartonline.sdk.errors.RateLimitException;
 import in.tradesmartonline.sdk.errors.ResponseParseException;
 import in.tradesmartonline.sdk.errors.ServerException;
 import in.tradesmartonline.sdk.errors.TradeSmartException;
 import in.tradesmartonline.sdk.impl.json.JsonParseException;
 import in.tradesmartonline.sdk.impl.json.JsonReader;
+import in.tradesmartonline.sdk.impl.log.ServerText;
 import in.tradesmartonline.sdk.impl.types.Whitespace;
 import in.tradesmartonline.sdk.params.Expect;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -101,6 +105,10 @@ public final class Classifier {
   private static final String ICEBERG_FAILURE = "false";
   private static final List<String> EMSG_KEYS = List.of("emsg");
   private static final List<String> ICEBERG_REASON_KEYS = List.of("rejreason", "emsg");
+
+  /** The endpoints whose price-band refusal is a {@link PriceBandException} (§4.2.2). */
+  private static final Set<String> PRICE_BAND_ENDPOINTS =
+      Set.of("PlaceOrder", "PlaceMultiOrder", "ModifyOrder", "ExitSNOOrder");
 
   private Classifier() {}
 
@@ -279,9 +287,15 @@ public final class Classifier {
       } else {
         kind = Kind.API;
       }
+      if (kind == Kind.REJECTED && PRICE_BAND_ENDPOINTS.contains(endpoint)) {
+        // §4.2.2: an observed price-band text on one of the four order endpoints.
+        if (Rejections.PRICE_BAND.equals(Rejections.kind(emsg))) {
+          kind = Kind.PRICE_BAND;
+        }
+      }
       String message =
           emsg != null && !Whitespace.isBlank(emsg)
-              ? endpoint + " failed: " + emsg
+              ? endpoint + " failed: " + ServerText.redactAndClean(emsg, ServerText.MESSAGE_LIMIT)
               : endpoint + " failed (no error message from the server)";
       Object requestTime = object.get("request_time");
       return failed(kind, message, emsg, requestTime instanceof String time ? time : null, object);
@@ -349,6 +363,8 @@ public final class Classifier {
                 new NotFoundException(message, endpoint, status, emsg, requestTime, raw);
             case REJECTED ->
                 new OrderRejectedException(message, endpoint, status, emsg, requestTime, raw);
+            case PRICE_BAND ->
+                new PriceBandException(message, endpoint, status, emsg, requestTime, raw);
             case API -> new APIException(message, endpoint, status, emsg, requestTime, raw);
           };
       return new Failed(error);
@@ -362,6 +378,7 @@ public final class Classifier {
     SERVER,
     NOT_FOUND,
     REJECTED,
+    PRICE_BAND,
     API
   }
 

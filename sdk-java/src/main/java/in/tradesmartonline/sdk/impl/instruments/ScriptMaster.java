@@ -28,6 +28,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +59,13 @@ public final class ScriptMaster {
 
   /** The endpoint name script-master errors carry. */
   public static final String ENDPOINT = "script_master";
+
+  /**
+   * The longest a download may take in all, counted from the hand-over: a server that keeps sending
+   * a part now and then (each within the read timeout) cannot hold the call open for ever. A
+   * download that runs past it fails as {@link RequestTimeoutException}.
+   */
+  public static final Duration DOWNLOAD_TOTAL = Duration.ofMinutes(5);
 
   /** Error bodies are cut to this many characters, after redaction (§8.1). */
   private static final int ERROR_BODY_LIMIT = 500;
@@ -314,7 +322,7 @@ public final class ScriptMaster {
       response =
           transport.send(
               new PreparedRequest(uri, headers, null),
-              new Transport.SendOptions(false, () -> {}, true));
+              new Transport.SendOptions(false, () -> {}, true, DOWNLOAD_TOTAL));
     } catch (TransportFailure failure) {
       TradeSmartException error = failure.toException(false, ENDPOINT);
       if ((error instanceof NetworkException || error instanceof RequestTimeoutException)

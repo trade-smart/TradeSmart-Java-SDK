@@ -458,9 +458,9 @@ class ClientCoreTest {
                 .rateGroup("quotes")
                 .build()
                 .rateGroup())
-        .isEqualTo("place_order");
+        .isEqualTo("orders");
     assertThat(CallSpec.builder("placeorder", Map.of(), r -> r).build().rateGroup())
-        .isEqualTo("place_order");
+        .isEqualTo("orders");
     assertThat(CallSpec.builder("Custom", Map.of(), r -> r).rateGroup("quotes").build().rateGroup())
         .isEqualTo("quotes");
   }
@@ -574,6 +574,109 @@ class ClientCoreTest {
                       RequestParams.builder().stateChanging(false).expect(Expect.LIST).build()))
           .isInstanceOf(APIException.class)
           .hasMessage("OrderBook failed: no data");
+    }
+  }
+
+  // Built from code points: the formatter turns a printable escape into the literal character, and
+  // no bidi control may stand in the source.
+  private static final String RLO = Character.toString(0x202e);
+  private static final String ELLIPSIS = Character.toString(0x2026);
+
+  private static InMemoryTransport.Reply notOk(String emsg) {
+    return InMemoryTransport.ok(JsonWriter.write(Map.of("stat", "Not_Ok", "emsg", emsg)));
+  }
+
+  @Test
+  void aFailureMessageIsCleanedAndCutButEmsgStaysRaw() {
+    String emsg = "bad" + RLO + "order" + "x".repeat(3000);
+    Harness h = new Harness();
+    h.transport.reply(notOk(emsg));
+    try (TradeSmart ts = client(h)) {
+      assertThatThrownBy(() -> ts.request("PlaceOrder", Map.of(), WRITE))
+          .isInstanceOf(APIException.class)
+          .satisfies(
+              e -> {
+                String message = e.getMessage();
+                assertThat(message).startsWith("PlaceOrder failed: bad order");
+                String text = message.substring("PlaceOrder failed: ".length());
+                assertThat(text.codePointCount(0, text.length())).isEqualTo(2001);
+                assertThat(text).endsWith(ELLIPSIS);
+                assertThat(((APIException) e).emsg()).isEqualTo(emsg);
+              });
+    }
+  }
+
+  @Test
+  void aSecretInEmsgIsMaskedBeforeTheCutNeverHalfShown() {
+    String emsg = "x".repeat(1990) + " code=SECRETVALUE";
+    Harness h = new Harness();
+    h.transport.reply(notOk(emsg));
+    try (TradeSmart ts = client(h)) {
+      assertThatThrownBy(() -> ts.request("PlaceOrder", Map.of(), WRITE))
+          .isInstanceOf(APIException.class)
+          .satisfies(
+              e -> {
+                assertThat(e.getMessage()).contains("code=***").doesNotContain("SECRETVALUE");
+                assertThat(e.getMessage()).doesNotContain("code=SECRET");
+              });
+    }
+  }
+
+  @Test
+  void aGenAcsTokFailureMessageIsCleanedAndEmsgStaysRaw() {
+    String emsg = "Invalid\u001bcode" + RLO + "!";
+    Harness h = new Harness();
+    h.transport.reply(notOk(emsg));
+    try (TradeSmart ts = keyed(h)) {
+      assertThatThrownBy(() -> ts.generateSession("auth-code"))
+          .isExactlyInstanceOf(AuthenticationException.class)
+          .hasMessage("GenAcsTok failed: Invalid code !")
+          .satisfies(e -> assertThat(((APIException) e).emsg()).isEqualTo(emsg));
+    }
+  }
+
+  @Test
+  void aGenAcsTokFailureMessageIsCutAtTheLimitAndEmsgStaysRaw() {
+    String emsg = "y".repeat(2500);
+    Harness h = new Harness();
+    h.transport.reply(notOk(emsg));
+    try (TradeSmart ts = keyed(h)) {
+      assertThatThrownBy(() -> ts.generateSession("auth-code"))
+          .isExactlyInstanceOf(AuthenticationException.class)
+          .satisfies(
+              e -> {
+                String prefix = "GenAcsTok failed: ";
+                assertThat(e.getMessage()).startsWith(prefix);
+                String text = e.getMessage().substring(prefix.length());
+                assertThat(text).isEqualTo("y".repeat(2000) + ELLIPSIS);
+                assertThat(text.codePointCount(0, text.length())).isEqualTo(2001);
+                assertThat(((APIException) e).emsg()).isEqualTo(emsg);
+              });
+    }
+  }
+
+  @Test
+  void aBearerTokenSplitByAnEscapeIsMaskedAfterCleaningInAFailureMessage() {
+    // "Bearer" + ESC is no "Bearer" + whitespace to the first redaction; cleaning would turn it
+    // into a readable "Bearer tok123", so the text is redacted again after cleaning.
+    String emsg = "bad Bearer" + Character.toString(0x1b) + "tok123 end";
+    Harness h = new Harness();
+    h.transport.reply(notOk(emsg));
+    try (TradeSmart ts = client(h)) {
+      assertThatThrownBy(() -> ts.request("PlaceOrder", Map.of(), WRITE))
+          .isInstanceOf(APIException.class)
+          .satisfies(
+              e -> {
+                assertThat(e.getMessage()).doesNotContain("tok123").contains("Bearer ***");
+                assertThat(((APIException) e).emsg()).isEqualTo(emsg);
+              });
+    }
+    Harness g = new Harness();
+    g.transport.reply(notOk(emsg));
+    try (TradeSmart ts = keyed(g)) {
+      assertThatThrownBy(() -> ts.generateSession("auth-code"))
+          .isExactlyInstanceOf(AuthenticationException.class)
+          .satisfies(e -> assertThat(e.getMessage()).doesNotContain("tok123"));
     }
   }
 

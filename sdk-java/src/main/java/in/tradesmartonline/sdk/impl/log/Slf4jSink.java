@@ -32,10 +32,21 @@ final class Slf4jSink implements SdkLog.Sink {
     };
   }
 
+  /**
+   * The text written for one call: the message formatted with the already redacted {@code args},
+   * redacted again as text, cleaned of control and bidi control characters ({@link
+   * ServerText#clean(String)}, no cut) and redacted once more. A value may carry server text, so a
+   * log line never holds a line break, an escape sequence or a text-direction override. Shared with
+   * {@code CapturedLog}, so a test sees what SLF4J gets.
+   */
+  static String format(String format, @Nullable Object[] args) {
+    return ServerText.redactAndClean(MessageFormatter.basicArrayFormat(format, args));
+  }
+
   @Override
   public void write(SdkLog.Level level, String format, @Nullable Object[] args) {
     // The arguments hold no Throwable any more (redacted to text), so nothing is taken as one.
-    String message = Redactor.redact(MessageFormatter.basicArrayFormat(format, args));
+    String message = format(format, args);
     switch (level) {
       case DEBUG -> logger.debug(message);
       case INFO -> logger.info(message);

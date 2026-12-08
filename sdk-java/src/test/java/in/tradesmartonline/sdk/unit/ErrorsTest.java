@@ -10,6 +10,7 @@ import in.tradesmartonline.sdk.errors.NetworkException;
 import in.tradesmartonline.sdk.errors.NotFoundException;
 import in.tradesmartonline.sdk.errors.OrderRejectedException;
 import in.tradesmartonline.sdk.errors.OrderStatusUnknownException;
+import in.tradesmartonline.sdk.errors.PriceBandException;
 import in.tradesmartonline.sdk.errors.RateLimitException;
 import in.tradesmartonline.sdk.errors.RequestTimeoutException;
 import in.tradesmartonline.sdk.errors.RequestValidationException;
@@ -135,6 +136,7 @@ class ErrorsTest {
           NotFoundException.class,
           ServerException.class,
           OrderRejectedException.class,
+          PriceBandException.class,
           ResponseParseException.class);
 
   @Test
@@ -154,6 +156,7 @@ class ErrorsTest {
     parent.put(NotFoundException.class, APIException.class);
     parent.put(ServerException.class, APIException.class);
     parent.put(OrderRejectedException.class, APIException.class);
+    parent.put(PriceBandException.class, OrderRejectedException.class);
     parent.put(ResponseParseException.class, TradeSmartException.class);
     assertThat(parent.keySet()).containsExactlyInAnyOrderElementsOf(ALL);
     parent.forEach((cls, sup) -> assertThat(cls.getSuperclass()).as(cls.getName()).isEqualTo(sup));
@@ -369,6 +372,7 @@ class ErrorsTest {
         new NotFoundException("X failed: HTTP 404", "X", 404, null, null, null),
         new ServerException("X failed: HTTP 500", "X", 500, null, null, null),
         new OrderRejectedException("PlaceOrder failed: bad", "PlaceOrder", 200, "bad", null, null),
+        new PriceBandException("PlaceOrder failed: LPP", "PlaceOrder", 200, "LPP", null, null),
         new ResponseParseException("X: not JSON", "X", 200, "oops"));
   }
 }

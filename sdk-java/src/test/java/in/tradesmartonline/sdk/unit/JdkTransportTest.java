@@ -31,6 +31,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -61,7 +62,7 @@ import org.junit.jupiter.api.condition.JRE;
  */
 class JdkTransportTest {
 
-  private static final String TOKEN = "tradesmart-java/2.1.1";
+  private static final String TOKEN = "tradesmart-java/2.2.0";
   private static final byte[] BODY = "jData={\"uid\":\"TEST123\"}".getBytes(StandardCharsets.UTF_8);
 
   private static ClientConfig config(double connect, double read, int maxConnections) {
@@ -556,6 +557,153 @@ class JdkTransportTest {
           asyncFailure(transport.sendAsync(get(server.uri("/NSE_symbols.txt.zip")), idleRead()));
       assertThat(a.kind()).isEqualTo(Kind.READ_TIMEOUT);
       assertThat(System.nanoTime() - lastPart.get()).isBetween(ms(3000), ms(6000));
+    }
+  }
+
+  // ---------------------------------------------------------------- total deadline (downloads)
+
+  /**
+   * Headers at once, then one body byte every 100 ms, {@code bytes} in all; counts each written
+   * byte in {@code written} and counts {@code aborted} down when a write fails (the client closed
+   * the connection).
+   */
+  private static RawServer.Handler trickle(
+      int bytes, AtomicInteger written, CountDownLatch aborted) {
+    return (req, socket, out) -> {
+      out.write(
+          ("HTTP/1.1 200 OK\r\nContent-Length: " + bytes + "\r\n\r\n")
+              .getBytes(StandardCharsets.US_ASCII));
+      out.flush();
+      try {
+        for (int i = 0; i < bytes; i++) {
+          Thread.sleep(100);
+          out.write('x');
+          out.flush();
+          written.incrementAndGet();
+        }
+      } catch (IOException e) {
+        aborted.countDown();
+        throw e;
+      }
+      return true;
+    };
+  }
+
+  private static SendOptions idleRead(@Nullable Duration total) {
+    return new SendOptions(false, () -> {}, true, total);
+  }
+
+  // The trickle below lasts 5 s; the total deadline (1 s) ends the call long before. A loaded
+  // machine can only make the call end later (never earlier than 1 s after the hand-over), and the
+  // 100 ms gaps keep the idle timeout (1 s) from ending it first unless the JVM stalls, which ends
+  // it as read_timeout as well.
+
+  @Test
+  void idleTrickleStopsAtTotalTimeout() throws Exception {
+    AtomicInteger written = new AtomicInteger();
+    CountDownLatch aborted = new CountDownLatch(1);
+    try (RawServer server = new RawServer(trickle(50, written, aborted));
+        JdkTransport transport = JdkTransport.forSingleDownload(config(2.0, 1.0, 1))) {
+      long start = System.nanoTime();
+      TransportFailure f =
+          failure(
+              transport, get(server.uri("/NSE_symbols.txt.zip")), idleRead(Duration.ofSeconds(1)));
+      long elapsed = System.nanoTime() - start;
+      assertThat(f.kind()).isEqualTo(Kind.READ_TIMEOUT);
+      assertThat(f.sent()).isTrue();
+      assertThat(elapsed).isBetween(ms(950), ms(3000));
+      assertThat(f.toException(false, "script_master")).isInstanceOf(RequestTimeoutException.class);
+      // The exchange was cancelled: the server's writes fail long before the 50th byte.
+      assertThat(aborted.await(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(written.get()).isLessThan(50);
+    }
+  }
+
+  @Test
+  void anAsyncIdleTrickleStopsAtTotalTimeout() throws Exception {
+    AtomicInteger written = new AtomicInteger();
+    CountDownLatch aborted = new CountDownLatch(1);
+    try (RawServer server = new RawServer(trickle(50, written, aborted));
+        JdkTransport transport = new JdkTransport(config(2.0, 1.0, 1), null)) {
+      long start = System.nanoTime();
+      TransportFailure f =
+          asyncFailure(
+              transport.sendAsync(
+                  get(server.uri("/NSE_symbols.txt.zip")), idleRead(Duration.ofSeconds(1))));
+      long elapsed = System.nanoTime() - start;
+      assertThat(f.kind()).isEqualTo(Kind.READ_TIMEOUT);
+      assertThat(f.sent()).isTrue();
+      assertThat(elapsed).isBetween(ms(950), ms(3000));
+      assertThat(aborted.await(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(written.get()).isLessThan(50);
+    }
+  }
+
+  @Test
+  void idleTrickleWithoutTotalRunsOn() throws Exception {
+    // 15 bytes 100 ms apart (1.5 s): without a total deadline, and with one longer than the body,
+    // the body is read to its end. Read timeout 3 s, so only a 2.9 s stall can make a part late.
+    for (@Nullable Duration total : new @Nullable Duration[] {null, Duration.ofSeconds(10)}) {
+      AtomicInteger written = new AtomicInteger();
+      try (RawServer server = new RawServer(trickle(15, written, new CountDownLatch(1)));
+          JdkTransport transport = JdkTransport.forSingleDownload(config(2.0, 3.0, 1))) {
+        long start = System.nanoTime();
+        RawResponse r = transport.send(get(server.uri("/NSE_symbols.txt.zip")), idleRead(total));
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.bodyBytes()).hasSize(15);
+        assertThat(System.nanoTime() - start).isGreaterThan(ms(1400));
+      }
+    }
+  }
+
+  @Test
+  void anAsyncIdleTrickleWithoutTotalRunsOn() throws Exception {
+    for (@Nullable Duration total : new @Nullable Duration[] {null, Duration.ofSeconds(10)}) {
+      AtomicInteger written = new AtomicInteger();
+      try (RawServer server = new RawServer(trickle(15, written, new CountDownLatch(1)));
+          JdkTransport transport = new JdkTransport(config(2.0, 3.0, 1), null)) {
+        long start = System.nanoTime();
+        RawResponse r =
+            transport
+                .sendAsync(get(server.uri("/NSE_symbols.txt.zip")), idleRead(total))
+                .get(30, TimeUnit.SECONDS);
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.bodyBytes()).hasSize(15);
+        assertThat(System.nanoTime() - start).isGreaterThan(ms(1400));
+      }
+    }
+  }
+
+  // A script-master-style exchange: read (idle) timeout 1 s, total 10 s, and a body that trickles
+  // for 1.6 s, longer than the read timeout, each part within it (100 ms gaps): the read timeout
+  // is an idle timeout, so the body is read to its end and the total is not reached.
+  @Test
+  void anIdleTimedBodyLongerThanTheReadTimeoutCompletesInsideTheTotal() throws Exception {
+    AtomicInteger written = new AtomicInteger();
+    try (RawServer server = new RawServer(trickle(16, written, new CountDownLatch(1)));
+        JdkTransport transport = JdkTransport.forSingleDownload(config(2.0, 1.0, 1))) {
+      long start = System.nanoTime();
+      RawResponse r =
+          transport.send(get(server.uri("/NSE_symbols.txt.zip")), idleRead(Duration.ofSeconds(10)));
+      assertThat(r.status()).isEqualTo(200);
+      assertThat(r.bodyBytes()).hasSize(16);
+      assertThat(System.nanoTime() - start).isGreaterThan(ms(1500));
+    }
+  }
+
+  @Test
+  void anAsyncIdleTimedBodyLongerThanTheReadTimeoutCompletesInsideTheTotal() throws Exception {
+    AtomicInteger written = new AtomicInteger();
+    try (RawServer server = new RawServer(trickle(16, written, new CountDownLatch(1)));
+        JdkTransport transport = new JdkTransport(config(2.0, 1.0, 1), null)) {
+      long start = System.nanoTime();
+      RawResponse r =
+          transport
+              .sendAsync(get(server.uri("/NSE_symbols.txt.zip")), idleRead(Duration.ofSeconds(10)))
+              .get(30, TimeUnit.SECONDS);
+      assertThat(r.status()).isEqualTo(200);
+      assertThat(r.bodyBytes()).hasSize(16);
+      assertThat(System.nanoTime() - start).isGreaterThan(ms(1500));
     }
   }
 

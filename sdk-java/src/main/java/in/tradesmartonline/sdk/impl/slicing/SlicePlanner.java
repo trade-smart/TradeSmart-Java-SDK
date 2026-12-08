@@ -25,7 +25,7 @@ public final class SlicePlanner {
   public static final int DEFAULT_MAX_SLICES = 25;
 
   /** The orders rate group (§3.4). */
-  private static final String ORDERS = "place_order";
+  private static final String ORDERS = "orders";
 
   private SlicePlanner() {}
 

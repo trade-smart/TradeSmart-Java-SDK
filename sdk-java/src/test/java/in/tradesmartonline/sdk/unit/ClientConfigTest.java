@@ -56,7 +56,7 @@ class ClientConfigTest {
   void defaultsAreTheContractsAndTheUserAgentIsJavas() {
     ClientConfig config = ClientConfig.defaults();
     assertThat(config.baseUrl()).isEqualTo("https://v2api.tradesmartonline.in/NorenWClientAPIv2");
-    assertThat(config.userAgent()).isEqualTo("tradesmart-java/2.1.1");
+    assertThat(config.userAgent()).isEqualTo("tradesmart-java/2.2.0");
     assertThat(config.reconnectMaxAttempts()).isEqualTo(20);
     assertThat(config.algoId()).isNull();
     assertThat(config.instrumentsDir()).isNull();

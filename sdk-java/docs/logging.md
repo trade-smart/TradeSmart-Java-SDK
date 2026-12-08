@@ -59,7 +59,9 @@ cover them all.
 Tokens, the secret key, the app key, checksums and login codes are replaced by `***` in every message
 the SDK passes to SLF4J, in exception messages and in the bodies stored on exceptions. Prices, symbols
 and payloads are never logged by default. Masking is by key name and pattern: values you log
-yourself under other names are not masked.
+yourself under other names are not masked. Key names are matched in any letter case with `_` and
+`-` ignored (`secretKey`, `app-key`, `refresh_token`). Control and bidi characters in server text
+become spaces in log lines and messages.
 
 A logging library that throws never breaks the call that logged: the SDK drops the failed line.
 

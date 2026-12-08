@@ -1426,7 +1426,7 @@ class OfflineBrokerRestTest {
       assertThat(config.backoffCap()).isEqualTo(0.001);
       assertThat(config.baseUrl())
           .isEqualTo("https://offline.tradesmart.invalid/NorenWClientAPIv2");
-      assertThat(config.orderRateLimitPerMinute()).isEqualTo(200);
+      assertThat(config.orderRateLimitPerMinute()).isEqualTo(600);
       assertThat(config.orderRateLimitPerSecond()).isEqualTo(10);
       assertThat(config.orderRateLimitMaxWait()).isEqualTo(1.0);
       ClientConfig mine =
@@ -1473,13 +1473,13 @@ class OfflineBrokerRestTest {
     }
 
     /**
-     * On a clock that moves only by the limiter's own waits and the test: the 200 orders (30 per
-     * second) take about 6.6 s of that clock, inside the minute however slow the machine. On the
-     * real clock a run slower than 60 s let the 201st through. 60 s after the first order it leaves
+     * On a clock that moves only by the limiter's own waits and the test: the 600 orders (30 per
+     * second) take about 20 s of that clock, inside the minute however slow the machine. On the
+     * real clock a run slower than 60 s let the 601st through. 60 s after the first order it leaves
      * the window and an order goes through again.
      */
     @Test
-    void the201stOrderInAMinuteIsRefusedByTheClient() {
+    void the601stOrderInAMinuteIsRefusedByTheClient() {
       OfflineBroker broker = broker();
       MutableClock limiterClock = new MutableClock();
       TradeSmart client =
@@ -1490,18 +1490,19 @@ class OfflineBrokerRestTest {
               new FakeSleeper(limiterClock));
       open.add(client);
       Instant first = limiterClock.instant();
-      for (int i = 0; i < 200; i++) {
+      for (int i = 0; i < 600; i++) {
         client.placeOrder(limitBuy().build());
       }
       assertThat(Duration.between(first, limiterClock.instant()))
           .isLessThan(Duration.ofSeconds(60));
       assertThatThrownBy(() -> client.placeOrder(limitBuy().build()))
-          .isInstanceOf(RateLimitException.class);
-      assertThat(broker.orders()).hasSize(200);
+          .isInstanceOf(RateLimitException.class)
+          .hasMessageContaining("client-side rate limit for orders (600 per minute)");
+      assertThat(broker.orders()).hasSize(600);
 
       limiterClock.advanceTo(first.plus(Duration.ofSeconds(60))); // the first order leaves
       client.placeOrder(limitBuy().build());
-      assertThat(broker.orders()).hasSize(201);
+      assertThat(broker.orders()).hasSize(601);
     }
   }
 

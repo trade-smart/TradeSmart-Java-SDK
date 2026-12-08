@@ -10,6 +10,7 @@ import in.tradesmartonline.sdk.Secret;
 import in.tradesmartonline.sdk.TradeSmart;
 import in.tradesmartonline.sdk.Version;
 import in.tradesmartonline.sdk.errors.ConfigurationException;
+import in.tradesmartonline.sdk.errors.PriceBandException;
 import in.tradesmartonline.sdk.errors.RequestValidationException;
 import in.tradesmartonline.sdk.impl.auth.Expiry;
 import in.tradesmartonline.sdk.impl.auth.Platform;
@@ -532,6 +533,41 @@ class DriverTest {
     assertThat(list(error.get("fields"))).isEmpty();
     assertThat(served.reply(2)).containsKey("result");
     assertThat(endpoints(broker.requests())).containsExactly("PlaceOrder", "PlaceOrder");
+  }
+
+  /**
+   * specifications/live-driver.md: a price-band refusal is the protocol's {@code
+   * OrderRejectedError}.
+   */
+  @Test
+  void aPriceBandRefusalIsReportedAsAnOrderRejectionNotAnUnknownOutcome() {
+    String lpp = "17070: The Price is out of the current LPP range.";
+    broker.failNext("PlaceOrder", Drills.reject(lpp));
+    Served served = serve(driver(), req(1, "place_order", PLACE), req(2, "place_order", PLACE));
+    Map<String, @Nullable Object> error = map(served.reply(1).get("error"));
+    assertThat(error.get("type")).isEqualTo("OrderRejectedError");
+    assertThat(error.get("stat")).isEqualTo("Not_Ok");
+    assertThat(text(error.get("emsg"))).isEqualTo(lpp);
+    assertThat(served.reply(2)).containsKey("result"); // the driver goes on
+    assertThat(endpoints(broker.requests())).containsExactly("PlaceOrder", "PlaceOrder");
+  }
+
+  @Test
+  void aPriceBandExceptionOfAWriteIsNamedOrderRejectedError() {
+    Supplier<Throwable> failure =
+        () ->
+            new PriceBandException(
+                "PlaceOrder failed: LPP",
+                "PlaceOrder",
+                200,
+                "The Price is out of the LPP range",
+                null,
+                null);
+    Driver.Built driver = driver(inner -> failingAfterSend(inner, "PlaceOrder", 1, failure));
+    Served served = serve(driver, req(1, "place_order", PLACE), req(2, "orders", "{}"));
+    Map<String, @Nullable Object> error = map(served.reply(1).get("error"));
+    assertThat(error.get("type")).isEqualTo("OrderRejectedError");
+    assertThat(served.reply(2)).containsKey("result");
   }
 
   static Stream<Arguments> drills() {
@@ -1126,17 +1162,17 @@ class DriverTest {
   @Test
   void theClientConfigCarriesTheRateWhenItIsSetAndTheSdkDefaultOtherwise() {
     int sdkDefault = ClientConfig.defaults().orderRateLimitPerMinute();
-    assertThat(sdkDefault).isEqualTo(200);
+    assertThat(sdkDefault).isEqualTo(600);
     Map<String, String> prod = new HashMap<>(production());
-    prod.put(Driver.ORDER_RATE_ENV, "600");
+    prod.put(Driver.ORDER_RATE_ENV, "540");
     ClientConfig fast = plan(prod).config();
-    assertThat(fast.orderRateLimitPerMinute()).isEqualTo(600);
+    assertThat(fast.orderRateLimitPerMinute()).isEqualTo(540);
     assertThat(fast.orderRateLimitPerSecond())
         .isEqualTo(ClientConfig.defaults().orderRateLimitPerSecond()); // nothing per second
     Map<String, String> other = new HashMap<>(uat());
-    other.put(Driver.ORDER_RATE_ENV, "600");
+    other.put(Driver.ORDER_RATE_ENV, "540");
     ClientConfig fastUat = plan(other).config();
-    assertThat(fastUat.orderRateLimitPerMinute()).isEqualTo(600);
+    assertThat(fastUat.orderRateLimitPerMinute()).isEqualTo(540);
     assertThat(fastUat.baseUrl()).isEqualTo("https://uat.example.invalid/NorenWClientAPIv2");
     assertThat(plan(production()).config().orderRateLimitPerMinute()).isEqualTo(sdkDefault);
     assertThat(plan(uat()).config().orderRateLimitPerMinute()).isEqualTo(sdkDefault);
@@ -1152,14 +1188,14 @@ class DriverTest {
     Map<String, String> env = new HashMap<>(production());
     env.put("TRADESMART_CLIENT_ID", ACCOUNT);
     env.put("TRADESMART_ACCESS_TOKEN", SYNTHETIC_TOKEN);
-    env.put(Driver.ORDER_RATE_ENV, "600");
+    env.put(Driver.ORDER_RATE_ENV, "540");
     Driver.Built fast = Driver.buildFromEnvironment(env);
     open.add(fast);
-    assertThat(fast.client().config().orderRateLimitPerMinute()).isEqualTo(600);
+    assertThat(fast.client().config().orderRateLimitPerMinute()).isEqualTo(540);
     env.remove(Driver.ORDER_RATE_ENV);
     Driver.Built plain = Driver.buildFromEnvironment(env);
     open.add(plain);
-    assertThat(plain.client().config().orderRateLimitPerMinute()).isEqualTo(200);
+    assertThat(plain.client().config().orderRateLimitPerMinute()).isEqualTo(600);
   }
 
   // ------------------------------------------------------------------ the protocol channel, end to

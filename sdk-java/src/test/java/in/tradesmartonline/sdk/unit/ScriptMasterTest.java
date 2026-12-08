@@ -11,6 +11,7 @@ import in.tradesmartonline.sdk.enums.Exchange;
 import in.tradesmartonline.sdk.errors.APIException;
 import in.tradesmartonline.sdk.errors.ConfigurationException;
 import in.tradesmartonline.sdk.errors.RateLimitException;
+import in.tradesmartonline.sdk.errors.RequestTimeoutException;
 import in.tradesmartonline.sdk.errors.ResponseParseException;
 import in.tradesmartonline.sdk.impl.auth.Platform;
 import in.tradesmartonline.sdk.impl.call.ClientCore;
@@ -18,7 +19,10 @@ import in.tradesmartonline.sdk.impl.instruments.Parser;
 import in.tradesmartonline.sdk.impl.instruments.RowCache;
 import in.tradesmartonline.sdk.impl.instruments.ScriptMaster;
 import in.tradesmartonline.sdk.impl.log.CapturedLog;
+import in.tradesmartonline.sdk.impl.transport.PreparedRequest;
+import in.tradesmartonline.sdk.impl.transport.RawResponse;
 import in.tradesmartonline.sdk.impl.transport.Transport;
+import in.tradesmartonline.sdk.impl.transport.TransportFailure;
 import in.tradesmartonline.sdk.params.DownloadInstrumentsParams;
 import in.tradesmartonline.sdk.support.Harness;
 import in.tradesmartonline.sdk.support.InMemoryTransport;
@@ -29,12 +33,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -331,6 +338,91 @@ class ScriptMasterTest {
     } catch (IOException e) {
       throw new java.io.UncheckedIOException(e);
     }
+  }
+
+  // ---------------------------------------------------------------- total deadline (§8.1)
+
+  @Test
+  void theDownloadSendsTheTotalDeadline() throws Exception {
+    h.transport.reply(zipReply(zip("NSE_symbols.txt", TEXT)));
+    List<Transport.SendOptions> sent = new CopyOnWriteArrayList<>();
+    assertThat(recordingScriptMaster(sent).download("NSE", null, false))
+        .isEqualTo(dir.resolve("NSE_symbols.txt"));
+    assertThat(ScriptMaster.DOWNLOAD_TOTAL).isEqualTo(Duration.ofMinutes(5));
+    assertThat(sent).hasSize(1);
+    Transport.SendOptions options = sent.get(0);
+    assertThat(options.stateChanging()).isFalse();
+    assertThat(options.idleBodyTimeout()).isTrue();
+    assertThat(options.totalTimeout()).isEqualTo(ScriptMaster.DOWNLOAD_TOTAL);
+  }
+
+  @Test
+  void aDownloadPastItsTotalDeadlineIsARequestTimeout() throws Exception {
+    // What the transport reports when the total deadline ends a download (JdkTransportTest).
+    h.transport.reply(InMemoryTransport.failure("read_timeout"));
+    List<Transport.SendOptions> sent = new CopyOnWriteArrayList<>();
+    ScriptMaster master = recordingScriptMaster(sent);
+    assertThatThrownBy(() -> master.download("NSE", null, false))
+        .isInstanceOf(RequestTimeoutException.class);
+    assertThat(sent)
+        .extracting(Transport.SendOptions::totalTimeout)
+        .containsExactly(ScriptMaster.DOWNLOAD_TOTAL);
+    assertThat(dir.resolve("NSE_symbols.txt")).doesNotExist();
+  }
+
+  @Test
+  void aReCheckPastItsTotalDeadlineKeepsTheSavedFile() throws Exception {
+    // A file saved before today's refresh (07:00 IST; NOW is 10:00 IST) is re-checked.
+    Path saved = dir.resolve("NSE_symbols.txt");
+    Files.writeString(saved, TEXT);
+    Files.setLastModifiedTime(saved, FileTime.from(Instant.parse("2026-11-09T00:00:00Z")));
+    h.transport.reply(InMemoryTransport.failure("read_timeout"));
+    List<Transport.SendOptions> sent = new CopyOnWriteArrayList<>();
+    assertThat(recordingScriptMaster(sent).download("NSE", null, false)).isEqualTo(saved);
+    assertThat(h.transport.requests().get(0).headers()).containsKey("If-Modified-Since");
+    assertThat(sent)
+        .extracting(Transport.SendOptions::totalTimeout)
+        .containsExactly(ScriptMaster.DOWNLOAD_TOTAL);
+    assertThat(Files.readString(saved)).isEqualTo(TEXT);
+    assertThat(instrumentsLog.messages("WARN"))
+        .anyMatch(m -> m.contains("re-check failed: RequestTimeoutException"));
+  }
+
+  /** A script master on {@link #h}'s transport that records each request's send options. */
+  private ScriptMaster recordingScriptMaster(List<Transport.SendOptions> sent) {
+    Transport transport = h.transport;
+    Transport recording =
+        new Transport() {
+          @Override
+          public RawResponse send(PreparedRequest request, SendOptions options)
+              throws TransportFailure {
+            sent.add(options);
+            return transport.send(request, options);
+          }
+
+          @Override
+          public CompletableFuture<RawResponse> sendAsync(
+              PreparedRequest request, SendOptions options) {
+            sent.add(options);
+            return transport.sendAsync(request, options);
+          }
+
+          @Override
+          public boolean isClosed() {
+            return transport.isClosed();
+          }
+
+          @Override
+          public void close() {}
+        };
+    return new ScriptMaster(
+        ClientConfig.builder().instrumentsDir(dir.toString()).build(),
+        () -> recording,
+        Clock.fixed(NOW, ZoneOffset.UTC),
+        instrumentsLog.log(),
+        name -> null,
+        Platform.POSIX,
+        () -> {});
   }
 
   private ScriptMaster directScriptMaster() {

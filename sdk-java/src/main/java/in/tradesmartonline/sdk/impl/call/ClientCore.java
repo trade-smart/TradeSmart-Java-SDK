@@ -20,6 +20,7 @@ import in.tradesmartonline.sdk.impl.auth.TokenText;
 import in.tradesmartonline.sdk.impl.instruments.ScriptMaster;
 import in.tradesmartonline.sdk.impl.json.JsonNumber;
 import in.tradesmartonline.sdk.impl.log.SdkLog;
+import in.tradesmartonline.sdk.impl.log.ServerText;
 import in.tradesmartonline.sdk.impl.models.ParseContext;
 import in.tradesmartonline.sdk.impl.transport.JdkTransport;
 import in.tradesmartonline.sdk.impl.transport.Transport;
@@ -566,7 +567,9 @@ public final class ClientCore implements AutoCloseable {
       String emsg = api.emsg();
       return new AuthenticationException(
           emsg != null && !Whitespace.isBlank(emsg)
-              ? GEN_ACS_TOK + " failed: " + emsg
+              ? GEN_ACS_TOK
+                  + " failed: "
+                  + ServerText.redactAndClean(emsg, ServerText.MESSAGE_LIMIT)
               : GEN_ACS_TOK + " failed (no error message from the server)",
           api.endpoint(),
           api.httpStatus(),

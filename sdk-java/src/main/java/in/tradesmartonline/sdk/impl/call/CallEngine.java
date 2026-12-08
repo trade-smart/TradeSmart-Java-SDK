@@ -218,7 +218,7 @@ public final class CallEngine {
    *     {@code order_rate_limit_per_minute}
    */
   public @Nullable Duration orderRoomWait(int n) {
-    return limiter.waitFor("place_order", n, Duration.ofSeconds(60));
+    return limiter.waitFor("orders", n, Duration.ofSeconds(60));
   }
 
   /**

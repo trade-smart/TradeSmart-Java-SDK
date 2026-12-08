@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -145,7 +146,37 @@ class CliLoginTest {
     };
   }
 
+  /**
+   * A browser that sends raw requests to the started callback server, in order: each entry is the
+   * target, then the header lines to send (none: {@code Host: 127.0.0.1}).
+   */
+  private Predicate<URI> redirectRaw(String[]... requests) {
+    return uri -> {
+      opened.add(uri);
+      Thread thread =
+          new Thread(
+              () -> {
+                for (String[] request : requests) {
+                  String[] headers =
+                      request.length > 1
+                          ? Arrays.copyOfRange(request, 1, request.length)
+                          : new String[] {"Host: 127.0.0.1"};
+                  responses.add(getWith(started.get().port(), request[0], headers));
+                }
+              });
+      thread.setDaemon(true);
+      browsers.add(thread);
+      thread.start();
+      return true;
+    };
+  }
+
   private static String okSession(String uid) {
+    return okSession(uid, "Test User");
+  }
+
+  /** A session reply; {@code uname} is put in the JSON as given (escapes are the JSON's own). */
+  private static String okSession(String uid, String uname) {
     return "{\"stat\":\"Ok\",\"access_token\":\""
         + TOKEN
         + "\",\"susertoken\":\""
@@ -154,7 +185,9 @@ class CliLoginTest {
         + uid
         + "\",\"actid\":\""
         + uid
-        + "\",\"uname\":\"Test User\"}";
+        + "\",\"uname\":\""
+        + uname
+        + "\"}";
   }
 
   private int run(String... argv) throws InterruptedException {
@@ -227,11 +260,20 @@ class CliLoginTest {
 
   /** A raw HTTP/1.1 GET on loopback: {@code "<status> <body>"}. */
   private static String get(int port, String target) {
+    return getWith(port, target, "Host: 127.0.0.1");
+  }
+
+  /** A raw HTTP/1.1 GET with exactly these header lines (and {@code Connection: close}). */
+  private static String getWith(int port, String target, String... headerLines) {
     try (Socket socket = new Socket(InetAddress.getByAddress(LOOPBACK), port)) {
       socket.setSoTimeout(10_000);
       OutputStream out = socket.getOutputStream();
       out.write(
-          ("GET " + target + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+          ("GET "
+                  + target
+                  + " HTTP/1.1\r\n"
+                  + String.join("\r\n", headerLines)
+                  + "\r\nConnection: close\r\n\r\n")
               .getBytes(StandardCharsets.US_ASCII));
       out.flush();
       String text = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -394,28 +436,166 @@ class CliLoginTest {
   }
 
   @Test
-  void aBusyPortFallsBackToPastingTheCode() throws Exception {
+  void aBusyPortOpensNoBrowserAndPastesTheCode() throws Exception {
     allFromEnvironment();
     h.transport.reply(InMemoryTransport.ok(okSession(ID)));
     answers.add(CODE);
     factory = CallbackServer::start;
+    browser =
+        uri -> {
+          opened.add(uri);
+          return true;
+        };
     try (ServerSocket busy = new ServerSocket()) {
       busy.bind(new InetSocketAddress(InetAddress.getByAddress(LOOPBACK), 0));
       int port = busy.getLocalPort();
 
       assertThat(run("--port", String.valueOf(port))).isZero();
 
-      assertThat(errLines()).hasSize(1);
-      assertThat(errLines().get(0))
-          .startsWith("Cannot listen on 127.0.0.1:" + port + " (")
-          .endsWith("); paste the code instead.");
+      assertThat(errLines())
+          .containsExactly(
+              "Cannot use port "
+                  + port
+                  + ": another program is listening on 127.0.0.1:"
+                  + port
+                  + ", so the redirect after the login would reach it. The browser is not opened."
+                  + " Stop that program and run `"
+                  + PROG
+                  + " login` again, or open the URL below, log in and paste the code from the"
+                  + " address bar.");
     }
+    assertThat(opened).as("the browser is never opened for a busy port").isEmpty();
     assertThat(outLines().subList(0, 3))
         .containsExactly(
             "Open this URL in a browser and log in:",
             "https://v2api.tradesmartonline.in/OAuthlogin/authorize/oauth?client_id=" + APP,
             "Paste the `code` from the address bar after logging in (or the whole URL) and press"
                 + " Enter.");
+    assertThat(questions).containsExactly("code or URL: ");
+    assertThat(h.transport.body(0)).contains("\"code\":\"" + CODE + "\"");
+  }
+
+  @Test
+  void anotherBindFailureStillOpensTheBrowser() throws Exception {
+    allFromEnvironment();
+    h.transport.reply(InMemoryTransport.ok(okSession(ID)));
+    answers.add(CODE);
+    factory =
+        (host, port) -> {
+          throw new IOException("denied");
+        };
+    browser =
+        uri -> {
+          opened.add(uri);
+          return true;
+        };
+
+    assertThat(run()).isZero();
+
+    assertThat(opened).hasSize(1);
+    assertThat(errLines()).hasSize(1);
+    assertThat(errLines().get(0))
+        .startsWith("Cannot listen on 127.0.0.1:8080 (")
+        .endsWith("); paste the code instead.");
+    assertThat(h.transport.body(0)).contains("\"code\":\"" + CODE + "\"");
+  }
+
+  @Test
+  void aBindErrorWithNothingListeningKeepsTheGenericLineAndOpensTheBrowser() throws Exception {
+    allFromEnvironment();
+    h.transport.reply(InMemoryTransport.ok(okSession(ID)));
+    answers.add(CODE);
+    int free;
+    try (ServerSocket probe = new ServerSocket(0, 1, InetAddress.getByAddress(LOOPBACK))) {
+      free = probe.getLocalPort();
+    }
+    factory =
+        (host, port) -> {
+          throw new BindException("Permission denied");
+        };
+    browser =
+        uri -> {
+          opened.add(uri);
+          return true;
+        };
+
+    assertThat(run("--port", String.valueOf(free))).isZero();
+
+    assertThat(opened).as("nothing listens there: the browser is opened as before").hasSize(1);
+    assertThat(errLines()).hasSize(1);
+    assertThat(errLines().get(0))
+        .startsWith("Cannot listen on 127.0.0.1:" + free + " (")
+        .endsWith("); paste the code instead.")
+        .doesNotContain("another program");
+    assertThat(h.transport.body(0)).contains("\"code\":\"" + CODE + "\"");
+  }
+
+  @Test
+  void aRefusalBeforeTheNoticeSinkIsSetIsStillToldOnce() throws Exception {
+    List<String> notices = new CopyOnWriteArrayList<>();
+    try (CallbackServer server = CallbackServer.start(InetAddress.getByAddress(LOOPBACK), 0)) {
+      assertThat(getWith(server.port(), "/callback?code=x", "Host: evil.test")).startsWith("400 ");
+      server.onNotice(notices::add);
+      assertThat(getWith(server.port(), "/callback?code=x", "Host: evil.test")).startsWith("400 ");
+      assertThat(getWith(server.port(), "/callback?code=x", "Host: evil.test")).startsWith("400 ");
+    }
+    assertThat(notices).hasSize(1);
+  }
+
+  @Test
+  void aRequestWithAnotherHostIsRefusedAndTheCodeStaysAvailable() throws Exception {
+    allFromEnvironment();
+    h.transport.reply(InMemoryTransport.ok(okSession(ID)));
+    String target = "/callback?code=" + CODE;
+    browser =
+        redirectRaw(
+            new String[] {target, "Host: rebind.example.test:8080"},
+            new String[] {target, "Host: 127.0.0.1.evil.test"},
+            new String[] {target});
+
+    assertThat(run()).isZero();
+
+    assertThat(responses)
+        .hasSize(3)
+        .satisfiesExactly(
+            first -> assertThat(first).isEqualTo("400 Bad request."),
+            second -> assertThat(second).isEqualTo("400 Bad request."),
+            third -> assertThat(third).startsWith("200 "));
+    assertThat(errLines())
+        .as("one line per kind and server, never the header value")
+        .containsExactly(
+            "Refused a callback request with an unexpected Host header; the redirect URL must use"
+                + " 127.0.0.1 or localhost.");
+    assertThat(err()).doesNotContain("evil.test").doesNotContain("rebind").doesNotContain(CODE);
+    assertThat(h.transport.body(0)).contains("\"code\":\"" + CODE + "\"");
+  }
+
+  @Test
+  void aRequestThatIsNotAPageLoadIsRefusedAndTheCodeStaysAvailable() throws Exception {
+    allFromEnvironment();
+    h.transport.reply(InMemoryTransport.ok(okSession(ID)));
+    String target = "/callback?code=" + CODE;
+    browser =
+        redirectRaw(
+            new String[] {target, "Host: 127.0.0.1", "Sec-Fetch-Mode: cors"},
+            new String[] {target, "Host: 127.0.0.1", "Sec-Fetch-Dest: image"},
+            new String[] {
+              target, "Host: 127.0.0.1", "Sec-Fetch-Mode: navigate", "Sec-Fetch-Dest: document"
+            });
+
+    assertThat(run()).isZero();
+
+    assertThat(responses)
+        .hasSize(3)
+        .satisfiesExactly(
+            first -> assertThat(first).isEqualTo("400 Bad request."),
+            second -> assertThat(second).isEqualTo("400 Bad request."),
+            third -> assertThat(third).startsWith("200 "));
+    assertThat(errLines())
+        .containsExactly(
+            "Refused a callback request that the browser did not make as a page load (an image,"
+                + " script or fetch of a web page); the code must arrive through the browser's"
+                + " address bar.");
     assertThat(h.transport.body(0)).contains("\"code\":\"" + CODE + "\"");
   }
 
@@ -634,6 +814,74 @@ class CliLoginTest {
         .containsExactly("This login belongs to account OTHER9, not TEST123 - nothing was saved.");
     assertThat(defaultTokenFile()).doesNotExist();
     assertThat(keysFile()).doesNotExist();
+  }
+
+  @Test
+  void aBidiControlInTheAccountNameIsShownAsASpace() throws Exception {
+    allFromEnvironment();
+    h.transport.reply(
+        InMemoryTransport.ok(okSession(ID, "Ann" + Character.toString(0x202e) + "X")));
+    answers.add(CODE);
+
+    assertThat(run("--no-browser")).isZero();
+
+    assertThat(outLines()).contains("Logged in as Ann X (" + ID + ").");
+    assertThat(out()).doesNotContain(Character.toString(0x202e));
+  }
+
+  @Test
+  void aLongAccountNameIsCutAt500CodePoints() throws Exception {
+    allFromEnvironment();
+    h.transport.reply(InMemoryTransport.ok(okSession(ID, "n".repeat(600))));
+    answers.add(CODE);
+
+    assertThat(run("--no-browser")).isZero();
+
+    assertThat(outLines())
+        .contains(
+            "Logged in as " + "n".repeat(500) + Character.toString(0x2026) + " (" + ID + ").");
+  }
+
+  @Test
+  void aControlCharacterInAnotherAccountIsShownAsASpace() throws Exception {
+    env.put("TRADESMART_CLIENT_ID", ID);
+    h.transport.reply(InMemoryTransport.ok(okSession("ab\\u001bc")));
+    answers.addAll(List.of(APP, SECRET, CODE));
+
+    assertThat(run("--no-browser")).isOne();
+
+    assertThat(errLines())
+        .containsExactly("This login belongs to account ab c, not TEST123 - nothing was saved.");
+    assertThat(err()).doesNotContain("\u001b");
+  }
+
+  @Test
+  void aLongAnotherAccountIsCutAt500CodePoints() throws Exception {
+    env.put("TRADESMART_CLIENT_ID", ID);
+    h.transport.reply(InMemoryTransport.ok(okSession("z".repeat(600))));
+    answers.addAll(List.of(APP, SECRET, CODE));
+
+    assertThat(run("--no-browser")).isOne();
+
+    assertThat(errLines())
+        .containsExactly(
+            "This login belongs to account "
+                + "z".repeat(500)
+                + Character.toString(0x2026)
+                + ", not TEST123 - nothing was saved.");
+  }
+
+  @Test
+  void aControlCharacterInTheLoginFailureIsShownAsASpace() throws Exception {
+    allFromEnvironment();
+    h.transport.reply(
+        InMemoryTransport.ok("{\"stat\":\"Not_Ok\",\"emsg\":\"Invalid\\u001b[31mcode\"}"));
+    answers.add(CODE);
+
+    assertThat(run("--no-browser")).isOne();
+
+    assertThat(errLines()).containsExactly("Login failed: GenAcsTok failed: Invalid [31mcode");
+    assertThat(err()).doesNotContain("\u001b");
   }
 
   @Test

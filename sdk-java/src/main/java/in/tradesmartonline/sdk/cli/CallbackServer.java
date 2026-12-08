@@ -11,25 +11,34 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The local server that receives the login redirect {@code GET /callback?code=...}
  * (sdk-behaviour.md §6.6 step 1), on {@code com.sun.net.httpserver}.
  *
- * <p>It answers 200 for the first request carrying a code, 409 "Login already received. You can
- * close this window." for every later one (the first code wins), 400 without a code, 404 for any
- * other path and 501 for any other method. Each connection is served on its own daemon thread
- * ({@code tradesmart-login-callback-N}), so an idle connection a browser opens speculatively never
- * delays the real redirect. Nothing is logged: the request line carries the code.
+ * <p>A request with an unexpected {@code Host} header or marked by the browser as other than a page
+ * load ({@code Sec-Fetch-Mode}, {@code Sec-Fetch-Dest}) is answered 400 "Bad request." before it
+ * can claim the code, and noted once on the command's standard error. It answers 200 for the first
+ * request carrying a code, 409 "Login already received. You can close this window." for every later
+ * one (the first code wins), 400 without a code, 404 for any other path and 501 for any other
+ * method. Each connection is served on its own daemon thread ({@code tradesmart-login-callback-N}),
+ * so an idle connection a browser opens speculatively never delays the real redirect. Nothing is
+ * logged: the request line carries the code.
  *
  * <p>The JDK's server itself logs every reply with its request line (so the code) at {@code DEBUG}
  * through the {@code System.Logger} {@code "com.sun.net.httpserver"}. {@link #start} turns that
@@ -91,15 +100,93 @@ public final class CallbackServer implements AutoCloseable {
   @SuppressWarnings("UnusedVariable") // only held, never read
   private static volatile @Nullable Object silenced;
 
+  /** A {@code Host} header: a name, an IPv4 address or a bracketed IPv6 address, then a port. */
+  private static final Pattern HOST_HEADER =
+      Pattern.compile("(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9.-]+)(?::[0-9]{1,5})?");
+
+  private static final Set<String> LOOPBACK_NAMES = Set.of("127.0.0.1", "localhost", "[::1]");
+
+  /**
+   * The line printed (once per server) for a request with another {@code Host}: never its value.
+   */
+  static final String REFUSED_HOST =
+      "Refused a callback request with an unexpected Host header; the redirect URL must use"
+          + " 127.0.0.1 or localhost.";
+
+  /** The line printed (once per server) for a request that is not a page load. */
+  static final String REFUSED_NOT_A_PAGE_LOAD =
+      "Refused a callback request that the browser did not make as a page load (an image, script"
+          + " or fetch of a web page); the code must arrive through the browser's address bar.";
+
   private final HttpServer server;
   private final ExecutorService executor;
+  private final String listenHost;
   private final AtomicBoolean claimed = new AtomicBoolean();
   private final CountDownLatch received = new CountDownLatch(1);
+  private final Set<String> told = ConcurrentHashMap.newKeySet();
+  private volatile @Nullable Consumer<String> notices;
   private volatile @Nullable String code;
 
-  private CallbackServer(HttpServer server, ExecutorService executor) {
+  private CallbackServer(HttpServer server, ExecutorService executor, String listenHost) {
     this.server = server;
     this.executor = executor;
+    this.listenHost = listenHost;
+  }
+
+  /**
+   * Where the one-line notices about refused requests go (the command's standard error). Each
+   * notice is passed on once per server.
+   *
+   * @param sink receives a line, never the refused request's header values
+   */
+  public void onNotice(Consumer<String> sink) {
+    this.notices = sink;
+  }
+
+  /**
+   * Whether {@code Host} names this computer's loopback or the listen address (any port). Anything
+   * else is a page reached under another name (DNS rebinding), never the login redirect. In a
+   * container the published port may differ and the listen address is {@code 0.0.0.0} while the
+   * browser opens {@code 127.0.0.1}.
+   *
+   * @param host the {@code Host} header, or {@code null}
+   * @param listenHost the address the server listens on
+   * @return whether the request may be the login redirect
+   */
+  public static boolean hostAllowed(@Nullable String host, String listenHost) {
+    if (host == null) {
+      return false;
+    }
+    Matcher match = HOST_HEADER.matcher(host);
+    if (!match.matches()) {
+      return false;
+    }
+    String name = match.group(1).toLowerCase(Locale.ROOT);
+    return LOOPBACK_NAMES.contains(name) || name.equals(listenHost.toLowerCase(Locale.ROOT));
+  }
+
+  /**
+   * Whether the browser marked the request as other than a top-level page load: an image, script or
+   * {@code fetch} of some web page ({@code Sec-Fetch-Mode} not {@code navigate}, or {@code
+   * Sec-Fetch-Dest} not {@code document}) must not use up the single code. Without these headers
+   * (an older browser, a pasted URL opened by a tool) the request is accepted.
+   *
+   * @param secFetchMode the {@code Sec-Fetch-Mode} header, or {@code null}
+   * @param secFetchDest the {@code Sec-Fetch-Dest} header, or {@code null}
+   * @return whether the request is refused
+   */
+  public static boolean notANavigation(
+      @Nullable String secFetchMode, @Nullable String secFetchDest) {
+    return (secFetchMode != null && !secFetchMode.strip().equalsIgnoreCase("navigate"))
+        || (secFetchDest != null && !secFetchDest.strip().equalsIgnoreCase("document"));
+  }
+
+  /** Passes {@code line} on once; before a sink is set nothing is marked, so it is not lost. */
+  private void tellOnce(String line) {
+    Consumer<String> sink = notices;
+    if (sink != null && told.add(line)) {
+      sink.accept(line);
+    }
   }
 
   /**
@@ -126,7 +213,7 @@ public final class CallbackServer implements AutoCloseable {
               thread.setDaemon(true);
               return thread;
             });
-    CallbackServer callback = new CallbackServer(http, executor);
+    CallbackServer callback = new CallbackServer(http, executor, host.getHostAddress());
     http.setExecutor(executor);
     http.createContext("/", callback::handle);
     http.start();
@@ -196,6 +283,19 @@ public final class CallbackServer implements AutoCloseable {
     try {
       if (!"GET".equals(exchange.getRequestMethod())) {
         reply(exchange, 501, "Unsupported method.");
+        return;
+      }
+      // Both checks run before anything can claim the single code; no header is echoed.
+      if (!hostAllowed(exchange.getRequestHeaders().getFirst("Host"), listenHost)) {
+        reply(exchange, 400, "Bad request.");
+        tellOnce(REFUSED_HOST);
+        return;
+      }
+      if (notANavigation(
+          exchange.getRequestHeaders().getFirst("Sec-Fetch-Mode"),
+          exchange.getRequestHeaders().getFirst("Sec-Fetch-Dest"))) {
+        reply(exchange, 400, "Bad request.");
+        tellOnce(REFUSED_NOT_A_PAGE_LOAD);
         return;
       }
       URI target = exchange.getRequestURI();

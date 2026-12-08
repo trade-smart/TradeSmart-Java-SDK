@@ -10,8 +10,9 @@ import org.jspecify.annotations.Nullable;
  * <p>Each argument is redacted first ({@link Redactor#redactValue}: maps and lists by key, strings
  * by pattern, a {@code Throwable} as its type name and redacted message, so a stack trace is never
  * logged), the message is formatted with SLF4J's {@code {}} placeholders, and the formatted text is
- * redacted again before it reaches SLF4J as a plain message. The SDK never configures logging. A
- * logger never throws: whatever the backend throws is dropped.
+ * redacted again, cleaned of control and bidi control characters and redacted once more before it
+ * reaches SLF4J as a plain message. The SDK never configures logging. A logger never throws:
+ * whatever the backend throws is dropped.
  *
  * <p>When {@code org.slf4j.LoggerFactory} cannot be loaded (checked once) every logger is a no-op,
  * so the SDK runs from its single jar without SLF4J on the class path. This class names no SLF4J
@@ -169,7 +170,10 @@ public final class SdkLog {
   interface Sink {
     boolean enabled(Level level);
 
-    /** Formats {@code format} with the already redacted {@code args}, redacts it and writes it. */
+    /**
+     * Formats {@code format} with the already redacted {@code args}, redacts it, cleans control and
+     * bidi control characters, and writes it.
+     */
     void write(Level level, String format, @Nullable Object[] args);
   }
 }

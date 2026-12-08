@@ -122,7 +122,7 @@ System.out.println(body); // a Map<String, Object> (or a List with .expect(Expec
 | `TimeInput.of(Instant / OffsetDateTime / ZonedDateTime / LocalDate)`, `TimeInput.ofEpochSecond(long)` | A request time ([Instruments](instruments.md#candles)) |
 | `AccessToken` | A token and its expiry (`expiresAt()`, the next 06:00 IST; `isExpired()`); `AccessToken.of(token, issuedAt)`; token values are `Secret`s |
 | `Secret` | A masked value: `toString()` is `***`, `reveal()` returns it, `equals` in constant time |
-| `Version.VERSION` | `"2.1.1"` |
+| `Version.VERSION` | `"2.2.0"` |
 | `ClientConfig` | [Configuration](configuration.md) |
 
 ## Parameters classes
@@ -233,7 +233,7 @@ Both throw `IllegalArgumentException` for invalid input. Pages: [Option Greeks](
 
 ## The login command
 
-`java -jar tradesmart-2.1.1.jar [login|token-path|logout] [options]`: `--token-file`, `--client-id`,
+`java -jar tradesmart-2.2.0.jar [login|token-path|logout] [options]`: `--token-file`, `--client-id`,
 `--app-key`, `--port`, `--listen-host`, `--no-browser`, `--no-save-keys`, `--forget-keys`. Exit
 codes `0`, `1` (failed or cancelled), `2` (usage or configuration). See
 [The login command](login.md).

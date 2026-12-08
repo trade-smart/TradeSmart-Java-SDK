@@ -85,7 +85,7 @@ public final class ClientConfig {
     d.put("rate_limit_mode", "wait");
     d.put("order_rate_limit_max_wait", 1.0);
     d.put("order_rate_limit_per_second", 10);
-    d.put("order_rate_limit_per_minute", 200);
+    d.put("order_rate_limit_per_minute", 600);
     d.put("algo_id", null);
     d.put("user_agent", "tradesmart-java/" + Version.VERSION);
     d.put("log_payloads", false);
@@ -333,12 +333,19 @@ public final class ClientConfig {
     return orderRateLimitMaxWait;
   }
 
-  /** {@return orders per second (1 to 30; above 10 only with an algo ID)} */
+  /**
+   * {@return order calls per second (1 to 30; above 10 only with an algo ID; default 10); counts
+   * place, modify, cancel and exit}
+   */
   public int orderRateLimitPerSecond() {
     return orderRateLimitPerSecond;
   }
 
-  /** {@return orders per rolling 60 seconds (1 to 600, at least the per-second limit)} */
+  /**
+   * {@return order calls per rolling 60 seconds (1 to 600, at least the per-second limit; default
+   * 600, the TradeSmart per-user limit); counts place, modify, cancel and exit, not GTT, OCO or
+   * iceberg calls}
+   */
   public int orderRateLimitPerMinute() {
     return orderRateLimitPerMinute;
   }
@@ -722,7 +729,8 @@ public final class ClientConfig {
     }
 
     /**
-     * Orders per second, 1 to 30; above 10 only with {@link #algoId(String)}.
+     * Order calls per second, 1 to 30 (default 10); above 10 only with {@link #algoId(String)}.
+     * Place, modify, cancel and exit share this limit.
      *
      * @param value the value
      * @return this builder
@@ -732,7 +740,9 @@ public final class ClientConfig {
     }
 
     /**
-     * Orders per rolling 60 seconds, 1 to 600, at least the per-second limit.
+     * Order calls per rolling 60 seconds, 1 to 600 (default 600, the TradeSmart per-user limit), at
+     * least the per-second limit. Place, modify, cancel and exit share this limit; GTT, OCO and
+     * iceberg calls do not count.
      *
      * @param value the value
      * @return this builder

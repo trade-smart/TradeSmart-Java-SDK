@@ -69,7 +69,9 @@ import org.jspecify.annotations.Nullable;
  *       SendOptions.idleBodyTimeout}) differs: it has no JDK request timeout (from JDK 26 that also
  *       covers the body), the SDK's own deadline times out the header wait, and then the read
  *       timeout is the longest wait for the next part of the body, as in the Python and JavaScript
- *       SDKs.
+ *       SDKs. A total timeout ({@code SendOptions.totalTimeout}, the script master's 5 minutes)
+ *       caps the whole exchange from the hand-over, headers and body together: past it the exchange
+ *       is cancelled and the call fails as a {@code read_timeout}.
  *   <li>Never twice: while the JVM property {@code jdk.httpclient.enableAllMethodRetry} is on, the
  *       JDK client may resend any request, so a state-changing call is refused before anything is
  *       sent. Besides, a state-changing request's body is given to the JDK once only: a resend the
@@ -409,7 +411,9 @@ public final class JdkTransport implements Transport {
   /**
    * One request handed to the JDK client and its deadline: the read timeout after the hand-over;
    * for an idle-type body timeout ({@link SendOptions#idleBodyTimeout()}), once the headers have
-   * arrived, the read timeout after the last part of the response.
+   * arrived, the read timeout after the last part of the response. A total timeout ({@link
+   * SendOptions#totalTimeout()}) caps either: the deadline is never later than the total timeout
+   * after the hand-over, however often a part of the body arrives.
    */
   private static final class Exchange {
     final CompletableFuture<HttpResponse<byte[]>> future;
@@ -419,6 +423,8 @@ public final class JdkTransport implements Transport {
     final AtomicBoolean timedOut;
     final @Nullable AtomicLong lastActivity;
     final long idleNanos;
+    final boolean hasTotal;
+    final long totalDeadline;
     volatile @Nullable ScheduledFuture<?> timer;
 
     Exchange(
@@ -428,7 +434,9 @@ public final class JdkTransport implements Transport {
         AtomicBoolean headersArrived,
         AtomicBoolean timedOut,
         @Nullable AtomicLong lastActivity,
-        long idleNanos) {
+        long idleNanos,
+        boolean hasTotal,
+        long totalDeadline) {
       this.future = future;
       this.body = body;
       this.deadline = deadline;
@@ -436,17 +444,37 @@ public final class JdkTransport implements Transport {
       this.timedOut = timedOut;
       this.lastActivity = lastActivity;
       this.idleNanos = idleNanos;
+      this.hasTotal = hasTotal;
+      this.totalDeadline = totalDeadline;
     }
 
-    /** The deadline now (it moves with each part of an idle-timed body). */
+    /**
+     * The deadline now (it moves with each part of an idle-timed body, never past the total
+     * deadline).
+     */
     long deadline() {
       AtomicLong activity = lastActivity;
-      return activity != null && headersArrived.get() ? activity.get() + idleNanos : deadline;
+      long moving =
+          activity != null && headersArrived.get() ? activity.get() + idleNanos : deadline;
+      return hasTotal && totalDeadline - moving < 0 ? totalDeadline : moving;
     }
 
-    /** Whether an idle-timed body's deadline is still ahead (it moved since it was read). */
+    /**
+     * Whether an idle-timed body's deadline is still ahead (it moved since it was read); never once
+     * the total deadline has passed.
+     */
     boolean idleDeadlineAhead() {
       return lastActivity != null && headersArrived.get() && deadline() - System.nanoTime() > 0;
+    }
+
+    /**
+     * Whether to wait past the deadline for the JDK's own request timer to report the header phase:
+     * only a whole-response call still waiting for its headers, and never past a total deadline.
+     */
+    boolean headerGrace() {
+      return !headersArrived.get()
+          && lastActivity == null
+          && !(hasTotal && totalDeadline - System.nanoTime() <= 0);
     }
   }
 
@@ -511,9 +539,18 @@ public final class JdkTransport implements Transport {
       } catch (RuntimeException e) { // the caller's own client threw at once
         future = CompletableFuture.failedFuture(e);
       }
+      Duration total = options.totalTimeout();
       exchange =
           new Exchange(
-              future, built.body(), handedOver + readNanos, headers, timedOut, activity, readNanos);
+              future,
+              built.body(),
+              handedOver + readNanos,
+              headers,
+              timedOut,
+              activity,
+              readNanos,
+              total != null,
+              total == null ? 0 : handedOver + total.toNanos()); // nanoTime: compared by difference
     } catch (RuntimeException | Error e) {
       exit();
       throw e;
@@ -552,7 +589,7 @@ public final class JdkTransport implements Transport {
         if (exchange.idleDeadlineAhead()) {
           continue; // a part of the body arrived meanwhile
         }
-        if (!grace && !exchange.headersArrived.get() && exchange.lastActivity == null) {
+        if (!grace && exchange.headerGrace()) {
           grace = true; // let the JDK's request timer report the header phase
           continue;
         }
@@ -638,7 +675,7 @@ public final class JdkTransport implements Transport {
       schedule(exchange, false); // a part of the body arrived meanwhile
       return;
     }
-    if (!graced && !exchange.headersArrived.get() && exchange.lastActivity == null) {
+    if (!graced && exchange.headerGrace()) {
       schedule(exchange, true); // let the JDK's request timer report the header phase
       return;
     }

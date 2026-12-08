@@ -1,6 +1,8 @@
 package in.tradesmartonline.sdk.impl.transport;
 
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The seam between the sans-IO core and the HTTP client: {@link JdkTransport} in production, an
@@ -34,8 +36,26 @@ public interface Transport extends AutoCloseable {
    * @param idleBodyTimeout whether the read timeout is the longest wait for the next part of the
    *     body (the script-master download, as Python and JavaScript read it) instead of a deadline
    *     for the whole response (every REST call); the wait for the response headers is the same
+   * @param totalTimeout the longest the whole exchange may take, counted from the hand-over, on top
+   *     of the other timeouts (the script-master download), or {@code null} for none; when it ends
+   *     the call, the call fails as a {@code read_timeout} and its exchange is cancelled
    */
-  record SendOptions(boolean stateChanging, Runnable onSent, boolean idleBodyTimeout) {
+  record SendOptions(
+      boolean stateChanging,
+      Runnable onSent,
+      boolean idleBodyTimeout,
+      @Nullable Duration totalTimeout) {
+
+    /**
+     * Options without a total deadline.
+     *
+     * @param stateChanging whether the call is state-changing
+     * @param onSent run once when the request is handed to the HTTP client
+     * @param idleBodyTimeout whether the read timeout is the longest wait for the next body part
+     */
+    public SendOptions(boolean stateChanging, Runnable onSent, boolean idleBodyTimeout) {
+      this(stateChanging, onSent, idleBodyTimeout, null);
+    }
 
     /**
      * Options with the whole-response deadline (every REST call).

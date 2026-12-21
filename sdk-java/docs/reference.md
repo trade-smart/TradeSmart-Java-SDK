@@ -8,7 +8,7 @@ has the details. Names follow the shared behaviour contract in Java's style: `pl
 
 | Package | What is in it |
 | --- | --- |
-| `in.tradesmartonline.sdk` | `TradeSmart`, `AsyncTradeSmart`, `ClientConfig`, `AccessToken`, `Secret`, `TimeInput`, `Prices`, `Version` |
+| `in.tradesmartonline.sdk` | `TradeSmart`, `AsyncTradeSmart`, `ClientConfig`, `ApiEnvironment`, `AccessToken`, `Secret`, `TimeInput`, `Prices`, `Version` |
 | `in.tradesmartonline.sdk.params` | One parameters class with a builder per method that has options; `Expect` |
 | `in.tradesmartonline.sdk.models` | The response records and the sealed `StreamMessage` |
 | `in.tradesmartonline.sdk.enums` | The open enums (`Exchange`, `OrderType`, ...) and `Buildup` |
@@ -32,6 +32,7 @@ and sends nothing. `AsyncTradeSmart` also has `closeAsync()`.
 | --- | --- |
 | `TradeSmart.fromEnv()`, `fromEnv(ClientConfig)` | From the `TRADESMART_*` variables or the saved login ([Configuration](configuration.md#environment-variables-and-the-saved-login)) |
 | `new TradeSmart(clientId)`, `new TradeSmart(clientId, TradeSmart.Options)` | `Options.builder()`: `accessToken(String or AccessToken)`, `appKey`, `secretKey`, `config`, `httpClient` |
+| `apiEnvironment()` | `ApiEnvironment.PRODUCTION` or `SANDBOX`, the environment the client was built for ([The sandbox](sandbox.md)); the same getter is on `AsyncTradeSmart`, `TradeSmartStream` and `AsyncTradeSmartStream` |
 | `clientId()`, `config()`, `accessToken()`, `setAccessToken(String or AccessToken)` | `accessToken()` is `null` when there is no token or the token was set as text (a `String`): only an `AccessToken` is returned |
 
 | Login | Returns |
@@ -122,8 +123,10 @@ System.out.println(body); // a Map<String, Object> (or a List with .expect(Expec
 | `TimeInput.of(Instant / OffsetDateTime / ZonedDateTime / LocalDate)`, `TimeInput.ofEpochSecond(long)` | A request time ([Instruments](instruments.md#candles)) |
 | `AccessToken` | A token and its expiry (`expiresAt()`, the next 06:00 IST; `isExpired()`); `AccessToken.of(token, issuedAt)`; token values are `Secret`s |
 | `Secret` | A masked value: `toString()` is `***`, `reveal()` returns it, `equals` in constant time |
-| `Version.VERSION` | `"2.2.0"` |
+| `Version.VERSION` | `"2.3.0"` |
 | `ClientConfig` | [Configuration](configuration.md) |
+| `ApiEnvironment` | `PRODUCTION`, `SANDBOX`; `wire()` (the text `production` or `sandbox`), `ofWire(text)`. Set with `ClientConfig.Builder.apiEnvironment(...)`, read with `ClientConfig.apiEnvironment()` (`null` is not set) |
+| `ClientConfig.SANDBOX_BASE_URL`, `SANDBOX_WS_URL`, `SANDBOX_AUTHORIZE_URL`, `SANDBOX_SCRIPT_MASTER_BASE_URL` | The addresses a sandbox client uses ([The sandbox](sandbox.md)); never set them by hand |
 
 ## Parameters classes
 
@@ -233,7 +236,7 @@ Both throw `IllegalArgumentException` for invalid input. Pages: [Option Greeks](
 
 ## The login command
 
-`java -jar tradesmart-2.2.0.jar [login|token-path|logout] [options]`: `--token-file`, `--client-id`,
-`--app-key`, `--port`, `--listen-host`, `--no-browser`, `--no-save-keys`, `--forget-keys`. Exit
+`java -jar tradesmart-2.3.0.jar [login|token-path|logout] [options]`: `--token-file`, `--client-id`,
+`--app-key`, `--port`, `--listen-host`, `--no-browser`, `--no-save-keys`, `--forget-keys`, `--sandbox`. Exit
 codes `0`, `1` (failed or cancelled), `2` (usage or configuration). See
 [The login command](login.md).

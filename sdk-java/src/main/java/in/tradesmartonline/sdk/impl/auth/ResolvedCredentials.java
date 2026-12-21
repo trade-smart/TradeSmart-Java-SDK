@@ -19,6 +19,9 @@ import org.jspecify.annotations.Nullable;
  *     id and the token came from the environment) and its location is unknown (no home folder in
  *     the environment)
  * @param missingTokenReason why there is no token (never secret), or {@code null} when there is one
+ * @param missingTokenError the message of the error the first authenticated call raises without a
+ *     token (the reason, the login hint unless the reason names the login command, and the notes of
+ *     §6.8 at the very end), or {@code null} when there is a token
  */
 public record ResolvedCredentials(
     String clientId,
@@ -27,7 +30,8 @@ public record ResolvedCredentials(
     @Nullable Secret appKey,
     @Nullable Secret secretKey,
     @Nullable Path tokenFile,
-    @Nullable String missingTokenReason) {
+    @Nullable String missingTokenReason,
+    @Nullable String missingTokenError) {
 
   /** Checks the required components. */
   public ResolvedCredentials {

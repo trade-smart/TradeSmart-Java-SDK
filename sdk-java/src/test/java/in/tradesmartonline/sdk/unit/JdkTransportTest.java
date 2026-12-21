@@ -62,7 +62,7 @@ import org.junit.jupiter.api.condition.JRE;
  */
 class JdkTransportTest {
 
-  private static final String TOKEN = "tradesmart-java/2.2.0";
+  private static final String TOKEN = "tradesmart-java/2.3.0";
   private static final byte[] BODY = "jData={\"uid\":\"TEST123\"}".getBytes(StandardCharsets.UTF_8);
 
   private static ClientConfig config(double connect, double read, int maxConnections) {

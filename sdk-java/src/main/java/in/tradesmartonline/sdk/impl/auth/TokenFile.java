@@ -1,5 +1,6 @@
 package in.tradesmartonline.sdk.impl.auth;
 
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.Secret;
 import in.tradesmartonline.sdk.errors.ConfigurationException;
 import in.tradesmartonline.sdk.impl.json.JsonParseException;
@@ -92,6 +93,7 @@ public final class TokenFile {
 
   private static final String DIR_NAME = "tradesmart";
   private static final String FILE_NAME = "token.json";
+  private static final String SANDBOX_FILE_NAME = "sandbox-token.json";
 
   /** How far {@code issued_at} may lie ahead of this computer's clock. */
   private static final Duration ISSUE_SKEW = Duration.ofMinutes(5);
@@ -125,6 +127,9 @@ public final class TokenFile {
   /** The mode bits of group and others ({@code rwx} each), nothing else. */
   private static final int GROUP_OTHER_BITS = 077;
 
+  /** The most bytes the environment judge of the save and logout refusals reads (1 MiB). */
+  static final int JUDGE_LIMIT = 1 << 20;
+
   /** The most folders remembered for the once-per-JVM open-folder WARN. */
   private static final int FOLDER_WARNED_MAX = 64;
 
@@ -153,29 +158,76 @@ public final class TokenFile {
    */
   public static Path resolvePath(
       Function<String, @Nullable String> env, Platform platform, Path cwd) {
+    return resolvePath(env, platform, cwd, ApiEnvironment.PRODUCTION);
+  }
+
+  /**
+   * As {@link #resolvePath(Function, Platform, Path)} for {@code environment}: the sandbox reads
+   * {@code TRADESMART_SANDBOX_TOKEN_FILE} (never the production variable) and its default is {@code
+   * sandbox-token.json} in the production default's folder (§6.8).
+   *
+   * @param env the environment to read
+   * @param platform whose rules apply
+   * @param cwd the current folder, for relative paths
+   * @param environment the environment whose file is wanted
+   * @return the absolute path
+   * @throws ConfigurationException as {@link #resolvePath(Function, Platform, Path)}
+   */
+  public static Path resolvePath(
+      Function<String, @Nullable String> env,
+      Platform platform,
+      Path cwd,
+      ApiEnvironment environment) {
     try {
-      return resolvePathText(env, platform, cwd);
+      return resolvePathText(env, platform, cwd, environment);
     } catch (InvalidPathException e) {
       // A folder variable (APPDATA, XDG_CONFIG_HOME, the home folder) is named by path() below,
       // so only TRADESMART_TOKEN_FILE's own text is left. For example cmd.exe's
       // `set TRADESMART_TOKEN_FILE="C:\...\tok.json"` keeps the quotes.
       throw new ConfigurationException(
-          ENV_VAR + " is not a valid path; set it to the token file's path without quotes");
+          Environments.variables(environment).tokenFile()
+              + " is not a valid path; set it to the token file's path without quotes");
     }
   }
 
+  /**
+   * The per-user default token file of {@code environment}, whatever its token-file variable says:
+   * {@code token.json} or {@code sandbox-token.json} in the per-user folder.
+   *
+   * @param env the environment to read (the token-file variable of {@code environment} is ignored)
+   * @param platform whose rules apply
+   * @param cwd the current folder
+   * @param environment the environment whose default file is wanted
+   * @return the absolute path
+   * @throws ConfigurationException when the home folder is needed and unknown, or a folder variable
+   *     is not a path
+   */
+  public static Path defaultPath(
+      Function<String, @Nullable String> env,
+      Platform platform,
+      Path cwd,
+      ApiEnvironment environment) {
+    String variable = Environments.variables(environment).tokenFile();
+    return resolvePath(
+        name -> variable.equals(name) ? null : env.apply(name), platform, cwd, environment);
+  }
+
   private static Path resolvePathText(
-      Function<String, @Nullable String> env, Platform platform, Path cwd) {
+      Function<String, @Nullable String> env,
+      Platform platform,
+      Path cwd,
+      ApiEnvironment environment) {
     Path base = cwd.toAbsolutePath();
     FileSystem fs = base.getFileSystem();
-    String override = value(env, ENV_VAR);
+    String variable = Environments.variables(environment).tokenFile();
+    String override = value(env, variable);
     if (override != null) {
       String text = localSeparators(override, platform, fs);
       Path path;
       if (text.equals("~")) {
-        path = home(env, platform, fs);
+        path = home(env, platform, fs, variable);
       } else if (text.startsWith("~/") || text.startsWith("~" + fs.getSeparator())) {
-        path = home(env, platform, fs).resolve(text.substring(2));
+        path = home(env, platform, fs, variable).resolve(text.substring(2));
       } else {
         path = fs.getPath(text);
       }
@@ -186,16 +238,17 @@ public final class TokenFile {
       String appdata = value(env, "APPDATA");
       folder =
           appdata != null
-              ? path(fs, localSeparators(appdata, platform, fs), "APPDATA")
-              : home(env, platform, fs).resolve("AppData").resolve("Roaming");
+              ? path(fs, localSeparators(appdata, platform, fs), "APPDATA", variable)
+              : home(env, platform, fs, variable).resolve("AppData").resolve("Roaming");
     } else {
       String xdg = value(env, "XDG_CONFIG_HOME");
       folder =
           xdg != null
-              ? path(fs, xdg, "XDG_CONFIG_HOME")
-              : home(env, platform, fs).resolve(".config");
+              ? path(fs, xdg, "XDG_CONFIG_HOME", variable)
+              : home(env, platform, fs, variable).resolve(".config");
     }
-    return base.resolve(folder.resolve(DIR_NAME).resolve(FILE_NAME)).normalize();
+    String name = environment == ApiEnvironment.SANDBOX ? SANDBOX_FILE_NAME : FILE_NAME;
+    return base.resolve(folder.resolve(DIR_NAME).resolve(name)).normalize();
   }
 
   /**
@@ -209,49 +262,57 @@ public final class TokenFile {
         : text;
   }
 
-  /** The home folder from the environment: {@code USERPROFILE} on Windows, {@code HOME} else. */
+  /**
+   * The home folder from the environment: {@code USERPROFILE} on Windows, {@code HOME} else; the
+   * messages name the environment's token-file {@code variable} (§6.8).
+   */
   private static Path home(
-      Function<String, @Nullable String> env, Platform platform, FileSystem fs) {
+      Function<String, @Nullable String> env, Platform platform, FileSystem fs, String variable) {
     if (platform == Platform.WINDOWS) {
       String profile = value(env, "USERPROFILE");
       if (profile != null) {
-        return path(fs, localSeparators(profile, platform, fs), "USERPROFILE");
+        return path(fs, localSeparators(profile, platform, fs), "USERPROFILE", variable);
       }
       String drive = value(env, "HOMEDRIVE");
       String homePath = value(env, "HOMEPATH");
       if (drive != null && homePath != null) {
-        return path(fs, localSeparators(drive + homePath, platform, fs), "HOMEDRIVE and HOMEPATH");
+        return path(
+            fs,
+            localSeparators(drive + homePath, platform, fs),
+            "HOMEDRIVE and HOMEPATH",
+            variable);
       }
       throw new ConfigurationException(
           "cannot find the home folder: USERPROFILE is not set; set it, or set "
-              + ENV_VAR
+              + variable
               + " to the token file's path");
     }
     String home = value(env, "HOME");
     if (home == null) {
       throw new ConfigurationException(
           "cannot find the home folder: HOME is not set; set it, or set "
-              + ENV_VAR
+              + variable
               + " to the token file's path");
     }
-    return path(fs, home, "HOME");
+    return path(fs, home, "HOME", variable);
   }
 
   /**
-   * {@code text}, read from {@code variable}, as a path; a value the file system rejects is a
-   * {@code ConfigurationException} naming that variable (also when it only expands the {@code ~} of
-   * {@code TRADESMART_TOKEN_FILE}), never repeating the value.
+   * {@code text}, read from {@code from}, as a path; a value the file system rejects is a {@code
+   * ConfigurationException} naming that variable (also when it only expands the {@code ~} of the
+   * token-file variable) and the environment's token-file {@code variable}, never repeating the
+   * value.
    */
-  private static Path path(FileSystem fs, String text, String variable) {
+  private static Path path(FileSystem fs, String text, String from, String variable) {
     try {
       return fs.getPath(text);
     } catch (InvalidPathException e) {
-      String verb = variable.contains(" and ") ? " are" : " is";
+      String verb = from.contains(" and ") ? " are" : " is";
       throw new ConfigurationException(
-          variable
+          from
               + verb
               + " not a valid path; fix it, or set "
-              + ENV_VAR
+              + variable
               + " to the token file's full path");
     }
   }
@@ -284,6 +345,22 @@ public final class TokenFile {
    *     file and the problem, never its contents
    */
   public static Optional<StoredLogin> read(Path path, Clock clock) {
+    return read(path, clock, ApiEnvironment.PRODUCTION);
+  }
+
+  /**
+   * As {@link #read(Path, Clock)} for a client of {@code environment}: the file's environment is
+   * judged first (§6.8), so a login of the other environment is refused with the command that logs
+   * in to this one.
+   *
+   * @param path the token file
+   * @param clock this computer's clock
+   * @param environment the environment of the client reading it
+   * @return the login, or empty when there is no file
+   * @throws ConfigurationException when the file exists but cannot be used, or holds the other
+   *     environment's login
+   */
+  public static Optional<StoredLogin> read(Path path, Clock clock, ApiEnvironment environment) {
     String text = readPrivateText(path, "saved login", ConfigurationException::new);
     if (text == null) {
       return Optional.empty();
@@ -297,6 +374,19 @@ public final class TokenFile {
     if (!(data instanceof Map<?, ?> map)) {
       throw refuse(path, "is not a JSON object");
     }
+    ApiEnvironment savedIn = environmentOf(map);
+    if (savedIn == null) {
+      throw refuse(path, "has an invalid 'environment'");
+    }
+    if (savedIn != environment) {
+      throw new OtherEnvironmentLoginException(
+          "the saved login at "
+              + path
+              + " is for "
+              + Environments.describe(savedIn)
+              + "; log in with: "
+              + Environments.loginCommand(environment));
+    }
     OffsetDateTime issuedAt = timestamp(map, "issued_at", path);
     if (issuedAt.toInstant().isAfter(clock.instant().plus(ISSUE_SKEW))) {
       // Otherwise the 06:00 IST cap below, anchored on issued_at, would not bound anything.
@@ -309,6 +399,18 @@ public final class TokenFile {
     String token = field(map, "access_token", path);
     String clientId = field(map, "client_id", path);
     return Optional.of(new StoredLogin(clientId, Secret.of(token), issuedAt, expiresAt));
+  }
+
+  /**
+   * The token file holds the other environment's login; the message already names the login command
+   * of the reader's environment, so a caller adds no second login hint (§6.8).
+   */
+  public static final class OtherEnvironmentLoginException extends ConfigurationException {
+    private static final long serialVersionUID = 1L;
+
+    OtherEnvironmentLoginException(String message) {
+      super(message);
+    }
   }
 
   private static ConfigurationException refuse(Path path, String problem) {
@@ -457,6 +559,101 @@ public final class TokenFile {
     }
   }
 
+  // ---- the file's environment (§6.8) ----------------------------------------------------
+
+  /**
+   * The environment a parsed login file holds: its {@code environment} field (absent is
+   * production), trimmed, ASCII case ignored (a look-alike such as U+017F is refused).
+   *
+   * @return the environment, or {@code null} for a value that is not one of the two words
+   */
+  static @Nullable ApiEnvironment environmentOf(Map<?, ?> data) {
+    if (!data.containsKey("environment")) {
+      return ApiEnvironment.PRODUCTION;
+    }
+    if (!(data.get("environment") instanceof String value)) {
+      return null;
+    }
+    String text = Whitespace.strip(value);
+    if (!text.chars().allMatch(c -> c < 0x80)) {
+      return null;
+    }
+    return ApiEnvironment.ofWire(text.toLowerCase(java.util.Locale.ROOT));
+  }
+
+  /**
+   * The environment of the login in {@code path}, judged on its {@code environment} field only.
+   *
+   * <p>A path that is not a regular file (a FIFO, a device, a folder) is never opened, so the judge
+   * never waits on a FIFO, and at most 1 MiB is read. The permissions are not checked: a loose-mode
+   * file still names its environment.
+   *
+   * @return {@code null} when there is no file or its environment cannot be read (unreadable, not a
+   *     regular file, too large, not JSON, not an object, an unknown value)
+   */
+  public static @Nullable ApiEnvironment fileEnvironment(Path path) {
+    try {
+      BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
+      if (!attributes.isRegularFile() || attributes.size() > JUDGE_LIMIT) {
+        return null;
+      }
+      byte[] bytes;
+      try (InputStream in = Files.newInputStream(path)) {
+        bytes = in.readNBytes(JUDGE_LIMIT + 1);
+      }
+      if (bytes.length > JUDGE_LIMIT) {
+        return null;
+      }
+      String text =
+          StandardCharsets.UTF_8
+              .newDecoder()
+              .onMalformedInput(CodingErrorAction.REPORT)
+              .onUnmappableCharacter(CodingErrorAction.REPORT)
+              .decode(ByteBuffer.wrap(bytes))
+              .toString();
+      Object data = JsonReader.parse(text);
+      return data instanceof Map<?, ?> map ? environmentOf(map) : null;
+    } catch (IOException | RuntimeException e) {
+      return null;
+    }
+  }
+
+  /**
+   * Why a login of {@code environment} must not be saved over {@code path}.
+   *
+   * @param path the token file
+   * @param environment the environment of the login to save
+   * @param pathArg {@code path} as one command-line argument (the removal command the refusal
+   *     names), with the PowerShell mark when its quoting works only there
+   * @param variableSet whether {@code TRADESMART_ENVIRONMENT} is set (not blank)
+   * @return the message, or {@code null} when it may (no file, the same environment, or an
+   *     unreadable environment)
+   */
+  public static @Nullable String refuseSave(
+      Path path, ApiEnvironment environment, String pathArg, boolean variableSet) {
+    ApiEnvironment found = fileEnvironment(path);
+    return found == null || found == environment
+        ? null
+        : Environments.saveRefusal(path, found, pathArg, variableSet);
+  }
+
+  /**
+   * Why {@code logout} of {@code environment} must not remove {@code path}.
+   *
+   * @param path the token file
+   * @param environment the environment of the logout
+   * @param pathArg {@code path} as one command-line argument
+   * @param variableSet whether {@code TRADESMART_ENVIRONMENT} is set (not blank)
+   * @return the message, or {@code null} when it may
+   */
+  public static @Nullable String refuseLogout(
+      Path path, ApiEnvironment environment, String pathArg, boolean variableSet) {
+    ApiEnvironment found = fileEnvironment(path);
+    return found == null || found == environment
+        ? null
+        : Environments.logoutRefusal(path, found, pathArg, variableSet);
+  }
+
   // ---- write ---------------------------------------------------------------------------------
 
   /**
@@ -482,11 +679,29 @@ public final class TokenFile {
    * @throws IOException when the folder or file cannot be written
    */
   public static void write(Path path, StoredLogin login) throws IOException {
+    write(path, login, ApiEnvironment.PRODUCTION);
+  }
+
+  /**
+   * As {@link #write(Path, StoredLogin)} for a login of {@code environment}: a sandbox login also
+   * stores {@code "environment": "sandbox"} as its last field; a production login keeps the
+   * original form, with no {@code environment} field (§6.8).
+   *
+   * @param path the token file
+   * @param login the login to save
+   * @param environment the environment the login is for
+   * @throws IOException when the folder or file cannot be written
+   */
+  public static void write(Path path, StoredLogin login, ApiEnvironment environment)
+      throws IOException {
     Map<String, Object> content = new LinkedHashMap<>();
     content.put("client_id", login.clientId());
     content.put("access_token", login.accessToken().reveal());
     content.put("issued_at", formatTimestamp(login.issuedAt()));
     content.put("expires_at", formatTimestamp(login.expiresAt()));
+    if (environment == ApiEnvironment.SANDBOX) {
+      content.put("environment", environment.wire());
+    }
     writePrivate(path, JsonWriter.write(content));
   }
 
@@ -645,7 +860,9 @@ public final class TokenFile {
     Function<String, @Nullable String> withoutOverride =
         name -> ENV_VAR.equals(name) ? null : env.apply(name);
     try {
-      Path file = resolvePathText(withoutOverride, platform, Path.of("").toAbsolutePath());
+      Path file =
+          resolvePathText(
+              withoutOverride, platform, Path.of("").toAbsolutePath(), ApiEnvironment.PRODUCTION);
       Path folder = file.getParent();
       return folder == null ? null : folder.normalize();
     } catch (ConfigurationException | InvalidPathException | SecurityException e) {

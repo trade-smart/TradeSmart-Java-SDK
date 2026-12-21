@@ -67,7 +67,8 @@ class DocsCompileTest {
           "architecture.md",
           "deviations.md",
           "threads-and-cancellation.md",
-          "timeouts.md");
+          "timeouts.md",
+          "sandbox.md");
 
   /** The runnable examples; {@code OfflineBrokerTest.java} is a JUnit 5 test. */
   private static final List<String> EXAMPLES =
@@ -83,6 +84,7 @@ class DocsCompileTest {
           "GreeksExample.java",
           "AnalyticsExample.java",
           "LiveOptionChainExample.java",
+          "SandboxCheck.java",
           "OfflineBrokerTest.java");
 
   /** The public pages that state the conformance claim. */
@@ -136,6 +138,26 @@ class DocsCompileTest {
   private static final Pattern IMPORT = Pattern.compile("^import\\s+[\\w.*]+\\s*;\\s*$");
 
   record Block(String file, int line, String code) {}
+
+  /**
+   * Each order example says how to run it in the sandbox and names the environment before it sends.
+   */
+  @Test
+  void theOrderExamplesNameTheSandboxAndPrintTheEnvironment() throws IOException {
+    for (String example :
+        List.of(
+            "PlaceAndCancelTestAccount.java",
+            "GttTestAccount.java",
+            "OcoExit.java",
+            "SlicedOrderTestAccount.java")) {
+      String text = Files.readString(Path.of("examples", example));
+      assertThat(text).as(example).contains("TRADESMART_ENVIRONMENT=sandbox", "docs/sandbox.md");
+      assertThat(text).as(example).contains("\"Environment: \" + client.apiEnvironment()");
+      assertThat(text.indexOf("\"Environment: \""))
+          .as(example + ": the environment is printed before the dry run or the order")
+          .isLessThan(text.indexOf("--place to send it"));
+    }
+  }
 
   @Test
   void everyPageAndExampleExists() {

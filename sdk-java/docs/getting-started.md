@@ -4,10 +4,17 @@ A step-by-step path with the TradeSmart SDK for Java: get API access, add the de
 make a first call, find an instrument, and place, check, modify and cancel one order.
 
 Trading involves real money. Every code block that places, modifies or cancels an order changes
-your real account: run those only on a test account, or with prices far from the market as shown
-here. Blocks that only read are marked "read-only". Every Java block on this page is a complete
+your real account: run those only on the sandbox (or a test account), or with prices far from the
+market as shown here. Blocks that only read are marked "read-only". Every Java block on this page is a complete
 program: copy it into a `.java` file of its own name, and run it with `java -cp <the jars> Name.java`
 (Java 17 runs a single source file directly) or from your build.
+
+> **Try it in the sandbox first?** TradeSmart runs a sandbox, a test environment that is not your live
+> account. Get sandbox access (it replaces step 1), log in with `java -jar tradesmart-2.3.0.jar login
+> --sandbox` (instead of step 3), and build each client with
+> `TradeSmart.fromEnv(ClientConfig.builder().apiEnvironment(ApiEnvironment.SANDBOX).build())`; the
+> other steps then work unchanged. Check that `client.apiEnvironment()` prints `SANDBOX` before step 6.
+> See [The sandbox](sandbox.md).
 
 ## 1. Get API access
 
@@ -43,11 +50,11 @@ You need **Java 17 or newer** (17, 21, 25 and the current release are tested). M
 <dependency>
   <groupId>in.tradesmartonline</groupId>
   <artifactId>tradesmart</artifactId>
-  <version>2.2.0</version>
+  <version>2.3.0</version>
 </dependency>
 ```
 
-Gradle: `implementation("in.tradesmartonline:tradesmart:2.2.0")`. The SDK depends on `org.slf4j:slf4j-api` (logging) and `org.jspecify:jspecify` (nullness
+Gradle: `implementation("in.tradesmartonline:tradesmart:2.3.0")`. The SDK depends on `org.slf4j:slf4j-api` (logging) and `org.jspecify:jspecify` (nullness
 annotations, not needed at run time) and on nothing else. Kotlin users import the package as
 `` `in`.tradesmartonline.sdk `` (`in` is a Kotlin keyword). Check the install:
 
@@ -56,7 +63,7 @@ import in.tradesmartonline.sdk.Version;
 
 public class CheckInstall {
   public static void main(String[] args) {
-    System.out.println(Version.VERSION); // 2.2.0
+    System.out.println(Version.VERSION); // 2.3.0
   }
 }
 ```
@@ -69,7 +76,7 @@ day, on the machine that will trade.
 Log in with the SDK's own login command. The jar is the command; no other jar is needed:
 
 ```
-java -jar tradesmart-2.2.0.jar login
+java -jar tradesmart-2.3.0.jar login
 ```
 
 It asks for your Client ID, App Key and Secret Key (the keys are not shown as you type; it also
@@ -79,13 +86,22 @@ login page in your browser and waits up to 120 s for the redirect to
 the address bar (or the whole URL) when asked. After a successful login it saves the App Key and
 Secret Key you typed in `credentials.json` next to the token file (readable only by you, not
 encrypted; `--no-save-keys` skips it), so the next day's login asks only for the browser step.
-`java -jar tradesmart-2.2.0.jar logout` removes the saved login (add `--forget-keys` to remove the
+`java -jar tradesmart-2.3.0.jar logout` removes the saved login (add `--forget-keys` to remove the
 saved keys too), and `token-path` prints where the login is saved. Exit codes: 0 success, 1 login
 failed or cancelled, 2 usage or configuration error. Every option, Docker and the module path:
 [The login command](login.md).
 
-The login commands of the Python SDK (`python -m tradesmart login`) and of the JavaScript SDK
-(`npx tradesmart login`) save the same files, so a login made with any of the three serves every SDK.
+Every TradeSmart SDK's login command saves the same files, so a login made with any of them serves
+every SDK:
+
+| SDK | Login command |
+| --- | --- |
+| Python | `python -m tradesmart login` |
+| JavaScript | `npx tradesmart login` |
+| Java | `java -jar tradesmart-2.3.0.jar login` |
+| .NET | `dnx TradeSmart.Tool login` |
+| Go | `go run github.com/trade-smart/TradeSmart-Go-SDK/v2/cmd/tradesmart@v2.3.0 login` (or `tradesmart login` after `go install`) |
+| Rust | `tradesmart login` (after `cargo install tradesmart-cli`) |
 
 The token is saved in a file only your user can read (`%APPDATA%\tradesmart\token.json` on Windows,
 `~/.config/tradesmart/token.json` on Linux and macOS, or the path in `TRADESMART_TOKEN_FILE`). The
@@ -184,7 +200,7 @@ public class FindInstrument {
 
 ## 6. Place your first order, safely
 
-**This places a real order.** Use a test account. The order below is a one-share LIMIT buy at a price
+**This places a real order.** Use the sandbox (or a test account). The order below is a one-share LIMIT buy at a price
 far below the market, so it should rest unfilled. TradeSmart does not accept MARKET orders from the
 API. Prices must be on the instrument's tick grid: `Prices.roundToTick` rounds a price to it.
 
@@ -334,6 +350,10 @@ public class WatchOrders {
   }
 }
 ```
+
+In the sandbox, build the stream with `TradeSmartStream.fromClient(client, listener)` from your sandbox
+client, or pass it the same config: a bare `fromEnv(listener)` gives a production stream unless
+`TRADESMART_ENVIRONMENT=sandbox` is set where it runs. `stream.apiEnvironment()` tells you which.
 
 ## 10. If something goes wrong
 

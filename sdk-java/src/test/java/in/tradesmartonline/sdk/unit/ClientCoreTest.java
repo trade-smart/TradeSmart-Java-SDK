@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import in.tradesmartonline.sdk.AccessToken;
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.ClientConfig;
 import in.tradesmartonline.sdk.TestClients;
 import in.tradesmartonline.sdk.TradeSmart;
@@ -196,9 +197,13 @@ class ClientCoreTest {
   void toStringShowsTheClientIdAndNeverTheToken() {
     Harness h = new Harness();
     try (TradeSmart ts = client(h)) {
-      assertThat(ts.toString()).isEqualTo("TradeSmart(client_id=TEST123)");
+      assertThat(ts.toString()).isEqualTo("TradeSmart(client_id=TEST123, environment=production)");
       assertThat(ts.clientId()).isEqualTo(ID);
-      assertThat(ts.config()).isEqualTo(ClientConfig.defaults());
+      assertThat(ts.config())
+          .isEqualTo(
+              ClientConfig.defaults().toBuilder()
+                  .apiEnvironment(ApiEnvironment.PRODUCTION)
+                  .build());
     }
   }
 
@@ -630,7 +635,7 @@ class ClientCoreTest {
     try (TradeSmart ts = keyed(h)) {
       assertThatThrownBy(() -> ts.generateSession("auth-code"))
           .isExactlyInstanceOf(AuthenticationException.class)
-          .hasMessage("GenAcsTok failed: Invalid code !")
+          .hasMessage("GenAcsTok failed: Invalid code !" + NOTE)
           .satisfies(e -> assertThat(((APIException) e).emsg()).isEqualTo(emsg));
     }
   }
@@ -647,7 +652,9 @@ class ClientCoreTest {
               e -> {
                 String prefix = "GenAcsTok failed: ";
                 assertThat(e.getMessage()).startsWith(prefix);
-                String text = e.getMessage().substring(prefix.length());
+                assertThat(e.getMessage()).endsWith(NOTE);
+                String message = e.getMessage();
+                String text = message.substring(prefix.length(), message.length() - NOTE.length());
                 assertThat(text).isEqualTo("y".repeat(2000) + ELLIPSIS);
                 assertThat(text.codePointCount(0, text.length())).isEqualTo(2001);
                 assertThat(((APIException) e).emsg()).isEqualTo(emsg);
@@ -983,24 +990,27 @@ class ClientCoreTest {
     assertThat(h.transport.count()).as("GenAcsTok is never retried").isOne();
   }
 
+  /** The environment note of a refusal the production server sent (§4.2). */
+  private static final String NOTE = " (this client: production, v2api.tradesmartonline.in)";
+
   static Stream<Arguments> sessionFailures() {
     return Stream.of(
         Arguments.of(
             InMemoryTransport.ok("{\"stat\":\"Not_Ok\",\"emsg\":\"Invalid code\"}"),
             AuthenticationException.class,
-            "GenAcsTok failed: Invalid code"),
+            "GenAcsTok failed: Invalid code" + NOTE),
         Arguments.of(
             InMemoryTransport.ok("{\"stat\":\"Not_Ok\",\"emsg\":\"  \"}"),
             AuthenticationException.class,
-            "GenAcsTok failed (no error message from the server)"),
+            "GenAcsTok failed (no error message from the server)" + NOTE),
         Arguments.of(
             InMemoryTransport.status(401, "{\"stat\":\"Not_Ok\",\"emsg\":\"Invalid session\"}"),
             AuthenticationException.class,
-            "GenAcsTok failed: Invalid session"),
+            "GenAcsTok failed: Invalid session" + NOTE),
         Arguments.of(
             InMemoryTransport.status(429, "{\"stat\":\"Not_Ok\"}"),
             AuthenticationException.class,
-            "GenAcsTok failed (no error message from the server)"),
+            "GenAcsTok failed (no error message from the server)" + NOTE),
         Arguments.of(
             InMemoryTransport.failure("read_timeout"),
             AuthenticationException.class,

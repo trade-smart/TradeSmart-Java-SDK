@@ -3,18 +3,18 @@
 The official Java SDK for the [TradeSmart API V2](https://apidocs.tradesmartonline.in/v2/), from
 TradeSmart Fintech Securities Limited. Log in, read your account, find instruments, place and manage
 orders, stream live prices and order updates, compute option Greeks and analytics, and test your
-strategy against an offline broker, from Java 17 or newer (Kotlin and Scala too). Version **2.2.0**.
+strategy against an offline broker, from Java 17 or newer (Kotlin and Scala too). Version **2.3.0**.
 **TradeSmart SDK behaviour 2.0 — full.**
 
 ## Install
 
-Maven coordinates `in.tradesmartonline:tradesmart:2.2.0` (Java 17 or newer):
+Maven coordinates `in.tradesmartonline:tradesmart:2.3.0` (Java 17 or newer):
 
 ```xml
 <dependency>
   <groupId>in.tradesmartonline</groupId>
   <artifactId>tradesmart</artifactId>
-  <version>2.2.0</version>
+  <version>2.3.0</version>
 </dependency>
 ```
 
@@ -26,8 +26,8 @@ No TradeSmart account yet? [Open one online](https://signup.tradesmartonline.in/
 
 ## Quick start
 
-Log in once a day (the token is valid until 06:00 IST) with `java -jar tradesmart-2.2.0.jar login`
-(the Python and JavaScript SDKs' login commands save the same login), or set `TRADESMART_CLIENT_ID`
+Log in once a day (the token is valid until 06:00 IST) with `java -jar tradesmart-2.3.0.jar login`
+(every TradeSmart SDK's login command saves the same login), or set `TRADESMART_CLIENT_ID`
 and `TRADESMART_ACCESS_TOKEN`
 ([details](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/getting-started.md#3-log-in-once-a-day)).
 Then (_illustrative_):
@@ -39,13 +39,18 @@ try (TradeSmart client = TradeSmart.fromEnv()) { // uses the saved login
 }
 ```
 
+Try it first in the
+[sandbox](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/sandbox.md)
+(TradeSmart's test environment): `java -jar tradesmart-2.3.0.jar login --sandbox`.
+
 ## Next steps
 
 - **[Your first order in 10 minutes](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/getting-started.md)**:
   API access, login, and a first order placed, checked, modified and cancelled.
 - **[User guide](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/README.md)**:
-  orders, streaming, instruments, option Greeks and analytics, the login command, testing with the
-  offline broker, errors, configuration, threads and reference.
+  orders, streaming, instruments, option Greeks and analytics, the login command, the sandbox
+  (TradeSmart's test environment), testing with the offline broker, errors, configuration, threads
+  and reference.
 - **[Examples](https://github.com/trade-smart/TradeSmart-Java-SDK/tree/main/sdk-java/examples)**:
   runnable programs.
 - **[`docs/`](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/docs/README.md)**:

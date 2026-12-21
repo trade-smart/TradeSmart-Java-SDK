@@ -23,6 +23,13 @@ public final class TestClients {
     return new AsyncTradeSmart(clientId, options, wiring);
   }
 
+  /**
+   * A blocking client from the environment ({@code config.environment()}), wired to {@code wiring}.
+   */
+  public static TradeSmart fromEnv(ClientConfig config, ClientCore.Wiring wiring) {
+    return new TradeSmart(ClientCore.fromEnv(config, false, wiring));
+  }
+
   /** The core of a blocking client. */
   public static ClientCore core(TradeSmart client) {
     return client.core();

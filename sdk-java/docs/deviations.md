@@ -137,6 +137,13 @@ cannot exhaust the heap or the disk:
   returns `null`: Java's typed accessor has one return type, and a plain token has no expiry to
   report. The token is still sent on every call. Set an `AccessToken` (or use `generateSession`)
   when you need it back.
+- **The sandbox setting is `apiEnvironment`, not `environment`.** The contract's `environment`
+  setting is `ClientConfig.Builder.apiEnvironment(ApiEnvironment)` and `ClientConfig.apiEnvironment()`
+  (`null` is "not set"), because `ClientConfig.environment()` already names the process-environment
+  seam used for `fromEnv`. The key of `ClientConfig.fromMap` is the contract's `environment`
+  (a `String` `production` or `sandbox`, or an `ApiEnvironment`), and clients and streams expose
+  `apiEnvironment()`. The sandbox's login command is `java -jar tradesmart-<version>.jar login
+  --sandbox`.
 
 ## The saved login
 

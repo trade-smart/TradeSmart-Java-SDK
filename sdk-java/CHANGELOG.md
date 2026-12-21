@@ -4,6 +4,88 @@ All notable changes to the TradeSmart SDK for Java (`in.tradesmartonline:tradesm
 here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] — 2026-12-21
+
+Default `User-Agent`: `tradesmart-java/2.3.0`. A minor release: the sandbox switch, which lets the
+same program run against TradeSmart's sandbox (its test environment) and against your live account.
+
+### Added
+
+- **`ClientConfig.Builder.apiEnvironment(ApiEnvironment)`** (`ApiEnvironment.PRODUCTION` or
+  `SANDBOX`; not set, `null`, means production), the enum `ApiEnvironment`, the four constants
+  `ClientConfig.SANDBOX_BASE_URL`, `SANDBOX_WS_URL`, `SANDBOX_AUTHORIZE_URL` and
+  `SANDBOX_SCRIPT_MASTER_BASE_URL`, and the getters `apiEnvironment()` on `TradeSmart`,
+  `AsyncTradeSmart`, `TradeSmartStream` and `AsyncTradeSmartStream`. In the sandbox every address left
+  at its production default is replaced when the client or stream is built, and the production host,
+  a non-ASCII host and a `%` or `\` in the host part (an encoded host) are refused in `baseUrl`,
+  `wsUrl` and `authorizeUrl`. `toString()` of a client or stream shows the environment, and a sandbox
+  client or stream logs one INFO line (`sandbox environment: REST host <host>`). Any
+  other value of the config key `environment` is a `ConfigurationException`.
+- **`TRADESMART_ENVIRONMENT`**, read by `fromEnv()` on the clients and streams and by the `login`, `token-path` and
+  `logout` commands, nowhere else (`production` or
+  `sandbox`; a bad value, or one that contradicts the config, is a `ConfigurationException`). The
+  sandbox reads its own variables (`TRADESMART_SANDBOX_CLIENT_ID`, `TRADESMART_SANDBOX_ACCESS_TOKEN`,
+  `TRADESMART_SANDBOX_APP_KEY`, `TRADESMART_SANDBOX_SECRET_KEY`, `TRADESMART_SANDBOX_TOKEN_FILE`) and
+  its own saved login; neither environment reads the other's.
+- **`java -jar tradesmart-2.3.0.jar login --sandbox`**, also `token-path --sandbox` and
+  `logout --sandbox` (or `TRADESMART_ENVIRONMENT=sandbox`): the sandbox login page,
+  `sandbox-token.json` (it holds `"environment": "sandbox"`) and `sandbox-credentials.json`. The
+  command never saves over or removes a login of the other environment, and a client refuses a saved
+  login of the other environment.
+- The guide [The sandbox](docs/sandbox.md), the example `examples/SandboxCheck.java` and the
+  conformance vectors `environment.json`.
+- **Telling the environments apart.** When `TRADESMART_ENVIRONMENT` (not `--sandbox` or the
+  config) chose the sandbox, the login command prints
+  `(selected by TRADESMART_ENVIRONMENT=sandbox; unset it, or set it to production, for your live account)`
+  after its first line (`logout` and `token-path` on stderr), and `fromEnv()` adds it to its
+  errors (also the error of the first call when an App Key let `fromEnv()` build a client
+  without a token). A production `fromEnv()` that finds no saved login but a sandbox one in the
+  default folder says so. The sandbox login asks `Sandbox client id:`, `Sandbox app key:` and
+  `Sandbox secret key:`, and names a production variable it ignores right before asking for that
+  value (`TRADESMART_CLIENT_ID is ignored in the sandbox; set TRADESMART_SANDBOX_CLIENT_ID`); its
+  saved line says when `fromEnv()` uses the file.
+- A production client or stream with an address on the sandbox host (for example built from a
+  sandbox client's `config().toBuilder()`, or with the sandbox URLs typed by hand) logs one WARN line
+  per address on the `tradesmart` logger: `environment 'production' uses the sandbox host in
+  base_url; for the sandbox set environment sandbox; for production build the client from a
+  default config, not from a sandbox client's config`. Setting `apiEnvironment(ApiEnvironment.SANDBOX)`
+  (and removing the URLs) ends it.
+- The `login` service of `compose.yaml` passes `TRADESMART_ENVIRONMENT` and the sandbox client
+  id, App Key, Secret Key and access token variables (not a token-file variable: a host path means
+  nothing in the container).
+
+### Changed
+
+- **One stream per login is now documented, and the log says when it is the likely problem.** TradeSmart
+  keeps only the newest stream connection of a login, so two streams of one login close each other in a
+  loop. When the server closes a stream normally (code 1000), the warning now reads `WebSocket connection
+  closed by the server (code 1000); reconnecting. If this repeats, another stream is probably using this
+  login: ...` instead of `WebSocket connection lost; reconnecting`. Reconnecting itself is unchanged.
+- **The live option chain takes common names on BFO.** `stream.optionChain(Exchange.BFO, "SENSEX",
+  options)` now opens the options the exchange files under `BSXOPT`; so do `BANKEX`, `SENSEX50` and
+  the BSE stock names. The codes work as before. When nothing matches on BFO, the error lists the
+  closest names with their codes (`SENSEX (BSXOPT)`).
+- `config()` of a client or stream holds the resolved configuration (its `apiEnvironment` set);
+  `ClientConfig.defaults()` itself leaves it unset.
+- For production users: `toString()` of a client or stream now also shows the environment;
+  `ClientConfig.toString()` (and its equality) gains the setting `environment`, and
+  `ClientConfig.fromMap` accepts the key `environment`; `config()` of a client built from a
+  configuration that leaves the environment unset reports `ApiEnvironment.PRODUCTION`, so it no longer
+  equals the configuration passed in; `fromEnv()` throws a `ConfigurationException` when
+  `TRADESMART_ENVIRONMENT` holds anything but `production` or `sandbox` (blank is unset), instead of
+  ignoring it; and the `login` and `logout` commands first read the existing token file's environment:
+  they refuse to save over, or remove, a sandbox login, naming the logout command that removes
+  it. On Windows a printed command whose path is quoted for PowerShell only is followed by
+  `(PowerShell)`, in these refusals and in the forget-keys hints too.
+- An `AuthenticationException` from the server (and a refused `generateSession`) ends with the
+  client's environment and REST host, for example
+  `(this client: production, v2api.tradesmartonline.in)`; a stream's authentication reject with
+  `(this stream: <environment>, <WebSocket host>)`. An async stream built from a client with
+  another environment in its config is refused with a message ending `leave apiEnvironment unset in
+  the stream's config (or pass no config) and the stream takes the client's`.
+- `historicalData` (`TPSeries`) calls are now limited client-side to 500 per minute (was 1000); the
+  per-second limit (100) and the quote limits are unchanged.
+
 ## [2.2.0] — 2026-12-08
 
 Default `User-Agent`: `tradesmart-java/2.2.0`. A minor release: the client-side order rate limit

@@ -1,8 +1,10 @@
 package in.tradesmartonline.sdk.impl.call;
 
+import in.tradesmartonline.sdk.errors.AuthenticationException;
 import in.tradesmartonline.sdk.errors.ConfigurationException;
 import in.tradesmartonline.sdk.errors.RateLimitException;
 import in.tradesmartonline.sdk.errors.TradeSmartException;
+import in.tradesmartonline.sdk.impl.auth.Environments;
 import in.tradesmartonline.sdk.impl.log.SdkLog;
 import in.tradesmartonline.sdk.impl.transport.FailureKinds;
 import in.tradesmartonline.sdk.impl.transport.JdkTransport;
@@ -82,6 +84,9 @@ public final class CallEngine {
   private final boolean logPayloads;
   private final String baseUrl;
 
+  /** The client's environment note, added to an authentication refusal the server sent (§4.2). */
+  private final String authNote;
+
   /** How a response body is parsed (once per response); tests count the parses. */
   private volatile Function<String, Classifier.Body> parser = Classifier::parse;
 
@@ -110,6 +115,7 @@ public final class CallEngine {
     this.transportLog = transportLog;
     this.logPayloads = core.config().logPayloads();
     this.baseUrl = core.config().baseUrl();
+    this.authNote = Environments.authNote(core.config(), false);
   }
 
   // ================================================================== blocking
@@ -753,7 +759,18 @@ public final class CallEngine {
             spec.allowEmpty(),
             retryAfter);
     if (classified instanceof Classifier.Failed failed) {
-      throw failed.error();
+      TradeSmartException error = failed.error();
+      if (error instanceof AuthenticationException refused) {
+        // The server's text as built (cleaned, capped), then which client was refused (§4.2).
+        throw new AuthenticationException(
+            refused.getMessage() + authNote,
+            refused.endpoint(),
+            refused.httpStatus(),
+            refused.emsg(),
+            refused.requestTime(),
+            refused.raw());
+      }
+      throw error;
     }
     return spec.decoder().decode(classified);
   }

@@ -1,21 +1,31 @@
 # The login command
 
-The SDK's jar is also a command: `java -jar tradesmart-2.2.0.jar` logs you in once a day and saves
-the day's access token, so that `TradeSmart.fromEnv()` finds it. It writes the same files as the
-Python SDK's `python -m tradesmart login` and the JavaScript SDK's `npx tradesmart login`: the same
+The SDK's jar is also a command: `java -jar tradesmart-2.3.0.jar` logs you in once a day and saves
+the day's access token, so that `TradeSmart.fromEnv()` finds it. It writes the same files as
+every other TradeSmart SDK's login command (Python, JavaScript, .NET, Go and Rust): the same
 folder, names and format, so one login serves every SDK. No other jar is needed (SLF4J is not used by
 the command).
 
 ```bash
-java -jar tradesmart-2.2.0.jar login        # the default command: no command does the same
-java -jar tradesmart-2.2.0.jar token-path   # print the token file's path
-java -jar tradesmart-2.2.0.jar logout       # delete the saved login
-java -jar tradesmart-2.2.0.jar --help       # every option
+java -jar tradesmart-2.3.0.jar login        # the default command: no command does the same
+java -jar tradesmart-2.3.0.jar token-path   # print the token file's path
+java -jar tradesmart-2.3.0.jar logout       # delete the saved login
+java -jar tradesmart-2.3.0.jar --help       # every option
 ```
 
 You need your Client ID, the App Key and the Secret Key of your API app, and
 `http://127.0.0.1:8080/callback` registered as the Redirect URL
 ([Get API access](getting-started.md#1-get-api-access)).
+
+## The sandbox
+
+`--sandbox` (on `login`, `token-path` and `logout`; or `TRADESMART_ENVIRONMENT=sandbox`) works against
+TradeSmart's sandbox instead of your live account: its login page, `sandbox-token.json`,
+`sandbox-credentials.json` and only the `TRADESMART_SANDBOX_*` variables. It never saves over or removes
+a production login, and the other way round. The command's first line says `SANDBOX: ...`, and a first
+login with no saved keys shows how to ask TradeSmart for sandbox access instead of the account-opening
+line. `--sandbox` together with `TRADESMART_ENVIRONMENT=production` is a usage error (exit code `2`).
+See [The sandbox](sandbox.md).
 
 ## What `login` does
 
@@ -52,10 +62,11 @@ waiting.
 
 | Option | Applies to | What it does |
 | --- | --- | --- |
-| `--token-file PATH` | all | Use this token file instead of `TRADESMART_TOKEN_FILE` or the per-user default |
-| `--client-id ID` | login | Your Client ID (else `TRADESMART_CLIENT_ID`, else a prompt) |
+| `--token-file PATH` | all | Use this token file instead of `TRADESMART_TOKEN_FILE` (`TRADESMART_SANDBOX_TOKEN_FILE` with `--sandbox`) or the per-user default |
+| `--sandbox` | all | Use the TradeSmart sandbox, not your live account: its login page, token file, saved keys and variables |
+| `--client-id ID` | login | Your Client ID (else `TRADESMART_CLIENT_ID`, with `--sandbox` `TRADESMART_SANDBOX_CLIENT_ID`, else a prompt) |
 | `--client-id ID` | logout | Only with `--forget-keys` (else a usage error): forget only this Client ID's keys. No environment variable or prompt is read |
-| `--app-key KEY` | login | Your App Key. Prefer `TRADESMART_APP_KEY` or the prompt: command-line arguments are visible to other local users |
+| `--app-key KEY` | login | Your App Key. Prefer `TRADESMART_APP_KEY` (`TRADESMART_SANDBOX_APP_KEY` with `--sandbox`) or the prompt: command-line arguments are visible to other local users |
 | `--port PORT` | login | The port of the redirect URL (1 to 65535, default 8080); it must match the registered Redirect URL |
 | `--listen-host IP` | login | The IPv4 address the callback server binds (default `127.0.0.1`); see Docker below |
 | `--no-browser` | login | Do not open a browser or listen: print the URL and ask for the code |
@@ -85,18 +96,18 @@ Key per Client ID.
   token was saved; keys from environment variables are never saved. A failed save only warns.
 - **Protection:** created with mode `0600` in a `0700` folder, replaced atomically. **It is not
   encrypted**: whoever can read the file can read the keys. On a shared or retired computer remove
-  them with `java -jar tradesmart-2.2.0.jar logout --forget-keys`.
+  them with `java -jar tradesmart-2.3.0.jar logout --forget-keys`.
 - **Keys changed on the dashboard?** A login with outdated saved keys fails; the command says the
   saved keys were used and shows the command that forgets them. Run it and log in again.
 - **A damaged or unknown `credentials.json`** stops the login (exit code `2`) with a message naming
-  the file, never its content, and the file is never overwritten. Entries the Python or JavaScript
+  the file, never its content, and the file is never overwritten. Entries another TradeSmart
   SDK wrote are read the same way and kept unchanged when the command saves keys.
 
 | Command | Removes |
 | --- | --- |
-| `java -jar tradesmart-2.2.0.jar logout` | the saved login only; the saved keys stay |
-| `java -jar tradesmart-2.2.0.jar logout --forget-keys --client-id ID` | the saved login and that Client ID's saved keys |
-| `java -jar tradesmart-2.2.0.jar logout --forget-keys` | the saved login and the saved keys of every Client ID |
+| `java -jar tradesmart-2.3.0.jar logout` | the saved login only; the saved keys stay |
+| `java -jar tradesmart-2.3.0.jar logout --forget-keys --client-id ID` | the saved login and that Client ID's saved keys |
+| `java -jar tradesmart-2.3.0.jar logout --forget-keys` | the saved login and the saved keys of every Client ID |
 
 ## Docker
 
@@ -111,8 +122,27 @@ docker compose run --rm --service-ports login --client-id YOUR_CLIENT_ID
 
 Inside the container the callback server listens on `0.0.0.0` (`--listen-host`) so the published
 port reaches it; the Redirect URL stays `http://127.0.0.1:8080/callback`. The service keeps the login
-(and the saved keys) in the `tradesmart-login` volume, shared with the Python and JavaScript SDKs'
-compose projects. Any `--listen-host` other than a loopback address prints a warning.
+(and the saved keys) in the `tradesmart-login` volume, shared with the compose projects of the other TradeSmart SDKs. Any `--listen-host` other than a
+loopback address prints a warning.
+
+For the [sandbox](sandbox.md), add `--sandbox` (with your sandbox user id):
+
+```bash
+docker compose run --rm --service-ports login --sandbox --client-id YOUR_SANDBOX_USER_ID
+```
+
+The container sees only the variables the compose file passes to it; the `login` service passes
+`TRADESMART_ENVIRONMENT` and the sandbox client id, App Key, Secret Key and access token variables
+(when set on your machine), as well as the production ones. A token-file variable names a path
+inside the container, so leave `TRADESMART_TOKEN_FILE` and `TRADESMART_SANDBOX_TOKEN_FILE` unset
+for the Docker login (the token goes to the Docker volume). The command asks for the sandbox App
+Key and Secret Key (the prompts start with `Sandbox`); its first line says `SANDBOX:` when it runs
+in the sandbox.
+
+Only the `login` service passes `TRADESMART_ENVIRONMENT` and the sandbox variables. In the other
+services (`dev`, `live`, ...), select the sandbox in the config (`apiEnvironment(ApiEnvironment.SANDBOX)`),
+pass `--sandbox` to `logout` and `token-path`, or add `-e TRADESMART_ENVIRONMENT` (and the sandbox
+variables, such as `-e TRADESMART_SANDBOX_CLIENT_ID`) to `docker compose run`.
 
 ## On the module path
 
@@ -120,7 +150,7 @@ compose projects. Any `--listen-host` other than a loopback address prints a war
 server is the JDK's `com.sun.net.httpserver` (module `jdk.httpserver`), which the SDK's module
 declares `requires static`: to run the command from the module path instead, add the module
 yourself, for example
-`java --add-modules jdk.httpserver -p tradesmart-2.2.0.jar:slf4j-api.jar -m in.tradesmartonline.sdk/in.tradesmartonline.sdk.cli.Main login`
+`java --add-modules jdk.httpserver -p tradesmart-2.3.0.jar:slf4j-api.jar -m in.tradesmartonline.sdk/in.tradesmartonline.sdk.cli.Main login`
 (on Windows the module path separator is `;`, not `:`).
 The clients, the streams and the offline broker never need it.
 

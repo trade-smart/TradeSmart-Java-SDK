@@ -105,15 +105,7 @@ class ChainWindowTest {
 
   @Test
   void unknownSymbolListsSimilarSymbols() throws Exception {
-    RowCache.Index bfo = index("BFO", BFO);
     Instant now = ist(11, 20, 9, 0, 0);
-    assertThatThrownBy(() -> ChainWindow.seriesContracts(bfo, "BFO", "SENSEX", null, now))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage(
-            "no option contracts for symbol \"SENSEX\" on BFO expiring the nearest unexpired"
-                + " expiry; no option symbol of BFO starts with \"S\"; on BFO the SENSEX options"
-                + " are filed under Symbol BSXOPT");
-
     RowCache.Index nfo = index("NFO", NFO);
     assertThatThrownBy(
             () -> ChainWindow.seriesContracts(nfo, "nfo", "nifti", LocalDate.of(2026, 11, 24), now))
@@ -127,13 +119,6 @@ class ChainWindowTest {
         .hasMessage(
             "no option contracts for symbol \"NIFTY\" on NFO expiring 2026-11-25; option symbols"
                 + " of NFO starting with \"N\": NIFTY, NIFTYNXT50");
-    // BSXOPT itself gets no BFO hint.
-    assertThatThrownBy(
-            () ->
-                ChainWindow.seriesContracts(bfo, "BFO", "BSXOPT", LocalDate.of(2026, 11, 27), now))
-        .hasMessage(
-            "no option contracts for symbol \"BSXOPT\" on BFO expiring 2026-11-27; option symbols"
-                + " of BFO starting with \"B\": BANKEX, BSXOPT");
   }
 
   @Test

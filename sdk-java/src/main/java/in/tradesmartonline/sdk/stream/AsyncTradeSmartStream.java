@@ -1,12 +1,14 @@
 package in.tradesmartonline.sdk.stream;
 
 import in.tradesmartonline.sdk.AccessToken;
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.AsyncTradeSmart;
 import in.tradesmartonline.sdk.ClientConfig;
 import in.tradesmartonline.sdk.TradeSmart;
 import in.tradesmartonline.sdk.enums.Exchange;
 import in.tradesmartonline.sdk.errors.ConfigurationException;
 import in.tradesmartonline.sdk.errors.TradeSmartException;
+import in.tradesmartonline.sdk.impl.auth.Environments;
 import in.tradesmartonline.sdk.impl.auth.Platform;
 import in.tradesmartonline.sdk.impl.call.ClientCores;
 import in.tradesmartonline.sdk.impl.call.Scheduler;
@@ -365,7 +367,9 @@ public final class AsyncTradeSmartStream {
       @Nullable Object owner) {
     this.owner = owner;
     this.options = Objects.requireNonNull(options, "options");
-    ClientConfig config = options.config != null ? options.config : ClientConfig.defaults();
+    ClientConfig config =
+        Environments.resolve(
+            options.config != null ? options.config : ClientConfig.defaults(), false);
     this.clientId = credentials.clientId();
     this.config = config;
     this.seams = seams;
@@ -386,21 +390,29 @@ public final class AsyncTradeSmartStream {
     this.dispatcher = new Dispatcher<>(backlog, new Delivery(), log);
     this.publisher = new MessagePublisher(config.streamBacklogLimit(), async, log);
     this.engine = new StreamEngine(credentials, config, this::onEvent, seams);
+    Environments.announce(config, seams.rootLog());
   }
 
   /**
    * A stream from the {@code TRADESMART_*} variables or the saved login (sdk-behaviour.md §6.4).
    * {@code TRADESMART_APP_KEY} is ignored: a stream cannot log in.
    *
-   * @param options the configuration (its {@code environment()} is read) and callbacks
+   * @param options the configuration (its {@code environment()} is read; an unset {@code
+   *     apiEnvironment} takes {@code TRADESMART_ENVIRONMENT}, else production) and callbacks
    * @return the stream
    * @throws ConfigurationException without a usable token (the message names the login command)
    * @throws in.tradesmartonline.sdk.errors.AuthenticationException when the saved login has expired
    */
   public static AsyncTradeSmartStream fromEnv(Options options) {
-    ClientConfig config = options.config != null ? options.config : ClientConfig.defaults();
+    ClientConfig resolved =
+        Environments.resolve(
+            options.config != null ? options.config : ClientConfig.defaults(), true);
     return new AsyncTradeSmartStream(
-        StreamEngine.Credentials.fromEnv(config), options, StreamEngine.Seams.defaults());
+        StreamEngine.Credentials.fromEnv(
+            resolved,
+            Environments.source(options.config != null ? options.config : ClientConfig.defaults())),
+        withConfig(options, resolved, true),
+        StreamEngine.Seams.defaults());
   }
 
   /**
@@ -417,7 +429,7 @@ public final class AsyncTradeSmartStream {
   public static AsyncTradeSmartStream fromClient(TradeSmart client, Options options) {
     return new AsyncTradeSmartStream(
         StreamEngine.Credentials.fromClient(ClientCores.of(client)),
-        withConfig(options, client.config(), false),
+        forClient(options, client.config()),
         StreamEngine.Seams.defaults());
   }
 
@@ -431,8 +443,35 @@ public final class AsyncTradeSmartStream {
   public static AsyncTradeSmartStream fromClient(AsyncTradeSmart client, Options options) {
     return new AsyncTradeSmartStream(
         StreamEngine.Credentials.fromClient(ClientCores.of(client)),
-        withConfig(options, client.config(), false),
+        forClient(options, client.config()),
         StreamEngine.Seams.defaults());
+  }
+
+  /**
+   * {@code options} for a stream built from a client: the client's configuration unless the options
+   * name one; a configuration whose environment is not set takes the client's, one that names the
+   * other environment is refused (§6.8).
+   */
+  private static Options forClient(Options options, ClientConfig clientConfig) {
+    ClientConfig given = options.config;
+    if (given == null) {
+      return withConfig(options, clientConfig, true);
+    }
+    ApiEnvironment own = Environments.effective(clientConfig);
+    ApiEnvironment chosen = given.apiEnvironment();
+    if (chosen == null) {
+      return withConfig(options, given.toBuilder().apiEnvironment(own).build(), true);
+    }
+    if (chosen != own) {
+      throw new ConfigurationException(
+          "the config's environment '"
+              + chosen.wire()
+              + "' differs from the client's '"
+              + own.wire()
+              + "'; leave apiEnvironment unset in the stream's config (or pass no config) and the"
+              + " stream takes the client's");
+    }
+    return options;
   }
 
   /** {@code options} with {@code config}: always when {@code replace}, else only if it has none. */
@@ -451,6 +490,26 @@ public final class AsyncTradeSmartStream {
   }
 
   // --- state -------------------------------------------------------------------------------------
+
+  /**
+   * The environment this stream talks to (§6.8).
+   *
+   * @return {@link ApiEnvironment#PRODUCTION} or {@link ApiEnvironment#SANDBOX}, never {@code null}
+   * @since 2.3.0
+   */
+  public ApiEnvironment apiEnvironment() {
+    return Environments.effective(config);
+  }
+
+  /** The resolved configuration (tests). */
+  ClientConfig config() {
+    return config;
+  }
+
+  /** The engine, for the tests. */
+  StreamEngine engine() {
+    return engine;
+  }
 
   /** {@return the connection state (sdk-behaviour.md §9.6)} */
   public StreamState state() {
@@ -490,7 +549,13 @@ public final class AsyncTradeSmartStream {
 
   @Override
   public String toString() {
-    return "AsyncTradeSmartStream(client_id=" + clientId + ", state=" + engine.state() + ")";
+    return "AsyncTradeSmartStream(client_id="
+        + clientId
+        + ", environment="
+        + Environments.effective(config).wire()
+        + ", state="
+        + engine.state()
+        + ")";
   }
 
   // --- lifecycle ---------------------------------------------------------------------------------
@@ -705,8 +770,8 @@ public final class AsyncTradeSmartStream {
    * connect), as for {@link #subscribeTouchline}.
    *
    * @param exchange {@code NFO}, {@code BFO}, {@code MCX}, {@code CDS} or {@code BCD}
-   * @param symbol the script master's {@code Symbol} ({@code NIFTY}; the SENSEX options on BFO are
-   *     {@code BSXOPT}), compared trimmed and ignoring case
+   * @param symbol the script master's {@code Symbol} ({@code NIFTY}); on BFO the common name,
+   *     {@code SENSEX}, or the code in the file, {@code BSXOPT}; compared trimmed and ignoring case
    * @param options the expiry, strike, count, underlying, automatic recentre and {@code onUpdate}
    * @return completes once the contracts are read and the first window is held (with no strike:
    *     only the underlying, unless someone already holds it with a known price, which then makes

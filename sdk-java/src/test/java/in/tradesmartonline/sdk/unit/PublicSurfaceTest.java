@@ -2,7 +2,9 @@ package in.tradesmartonline.sdk.unit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.AsyncTradeSmart;
+import in.tradesmartonline.sdk.ClientConfig;
 import in.tradesmartonline.sdk.TradeSmart;
 import in.tradesmartonline.sdk.analytics.Analytics;
 import in.tradesmartonline.sdk.analytics.ChainAnalytics;
@@ -19,6 +21,8 @@ import in.tradesmartonline.sdk.params.ModifyOcoParams;
 import in.tradesmartonline.sdk.params.OcoLeg;
 import in.tradesmartonline.sdk.params.OptionGreeksParams;
 import in.tradesmartonline.sdk.params.PlaceOcoParams;
+import in.tradesmartonline.sdk.stream.AsyncTradeSmartStream;
+import in.tradesmartonline.sdk.stream.TradeSmartStream;
 import in.tradesmartonline.sdk.support.CompiledClasses;
 import java.io.IOException;
 import java.io.InputStream;
@@ -61,6 +65,7 @@ class PublicSurfaceTest {
           "",
           Set.of(
               "AccessToken",
+              "ApiEnvironment",
               "AsyncTradeSmart",
               "ClientConfig",
               "ClientConfig.Builder",
@@ -508,6 +513,41 @@ class PublicSurfaceTest {
             "default @Nullable OcoSide stopLoss()",
             "default @Nullable OcoSide target()");
     assertThat(OcoRow.class).isAssignableFrom(Gtt.class).isAssignableFrom(TriggeredGtt.class);
+  }
+
+  /** The sandbox switch's public names (§6.8), pinned member by member. */
+  @Test
+  void theEnvironmentSwitchHasExactlyThePinnedPublicMembers() {
+    assertThat(ApiEnvironment.class.isEnum()).isTrue();
+    assertThat(
+            members(
+                ApiEnvironment.class, name -> !name.equals("values") && !name.equals("valueOf")))
+        .containsExactlyInAnyOrder(
+            "static @Nullable ApiEnvironment ofWire(@Nullable String)", "String wire()");
+    assertThat(members(ClientConfig.class, name -> name.equals("apiEnvironment")))
+        .containsExactly("@Nullable ApiEnvironment apiEnvironment()");
+    assertThat(members(ClientConfig.Builder.class, name -> name.equals("apiEnvironment")))
+        .containsExactly("ClientConfig.Builder apiEnvironment(@Nullable ApiEnvironment)");
+    for (Class<?> type :
+        List.of(
+            TradeSmart.class,
+            AsyncTradeSmart.class,
+            TradeSmartStream.class,
+            AsyncTradeSmartStream.class)) {
+      assertThat(members(type, name -> name.equals("apiEnvironment")))
+          .as(type.getSimpleName())
+          .containsExactly("ApiEnvironment apiEnvironment()");
+    }
+    assertThat(
+            Arrays.stream(ClientConfig.class.getFields())
+                .filter(f -> f.getName().startsWith("SANDBOX_"))
+                .map(java.lang.reflect.Field::getName)
+                .toList())
+        .containsExactlyInAnyOrder(
+            "SANDBOX_BASE_URL",
+            "SANDBOX_WS_URL",
+            "SANDBOX_AUTHORIZE_URL",
+            "SANDBOX_SCRIPT_MASTER_BASE_URL");
   }
 
   /** Only the two GTT list rows are OCO rows: no user code can implement {@code OcoRow}. */

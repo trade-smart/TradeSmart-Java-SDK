@@ -64,6 +64,12 @@ public final class TestStreams {
         StreamEngine.Credentials.of(clientId, token), config, listener, seams);
   }
 
+  /** {@link TradeSmartStream#fromEnv(ClientConfig, StreamListener)} with the given seams. */
+  public static TradeSmartStream syncFromEnv(
+      ClientConfig config, StreamListener listener, StreamEngine.Seams seams) {
+    return TradeSmartStream.fromEnv(config, listener, seams);
+  }
+
   /** An {@link AsyncTradeSmartStream} with the given seams. */
   public static AsyncTradeSmartStream async(
       String clientId,
@@ -164,6 +170,26 @@ public final class TestStreams {
   /** {@return how many moves wait in the queue of {@code stream}'s moves thread} */
   public static int queuedChainMoves(AsyncTradeSmartStream stream) {
     return ((ThreadPoolExecutor) stream.chainHost().moves()).getQueue().size();
+  }
+
+  /** {@return the resolved configuration of {@code stream}} */
+  public static ClientConfig config(TradeSmartStream stream) {
+    return stream.config();
+  }
+
+  /** {@return the resolved configuration of {@code stream}} */
+  public static ClientConfig config(AsyncTradeSmartStream stream) {
+    return stream.config();
+  }
+
+  /** {@return the client id and token {@code stream} connects with} */
+  public static StreamEngine.Credentials credentials(TradeSmartStream stream) {
+    return new StreamEngine.Credentials(stream.engine().clientId(), stream.engine().token(), null);
+  }
+
+  /** {@return the client id and token {@code stream} connects with} */
+  public static StreamEngine.Credentials credentials(AsyncTradeSmartStream stream) {
+    return new StreamEngine.Credentials(stream.engine().clientId(), stream.engine().token(), null);
   }
 
   private static StreamEngine.Seams seams(SdkLog log) {

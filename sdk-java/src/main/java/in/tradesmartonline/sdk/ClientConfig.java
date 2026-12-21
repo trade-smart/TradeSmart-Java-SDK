@@ -25,6 +25,21 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ClientConfig {
 
+  /** The sandbox (UAT) REST address, used in place of the production default (§6.8). */
+  public static final String SANDBOX_BASE_URL =
+      "https://kambala-uat.tradesmartonline.in/NorenWClientAPIV2";
+
+  /** The sandbox WebSocket address. */
+  public static final String SANDBOX_WS_URL =
+      "wss://kambala-uat.tradesmartonline.in/NorenWSAPIExtra/";
+
+  /** The sandbox OAuth authorize address. */
+  public static final String SANDBOX_AUTHORIZE_URL =
+      "https://kambala-uat.tradesmartonline.in/OAuthlogin/authorize/oauth";
+
+  /** The sandbox script-master address: the production one (the instrument lists are shared). */
+  public static final String SANDBOX_SCRIPT_MASTER_BASE_URL = "https://v2api.tradesmartonline.in";
+
   /** The process environment, the default of {@link Builder#environment(Function)}. */
   private static final Function<String, @Nullable String> PROCESS_ENVIRONMENT = System::getenv;
 
@@ -69,6 +84,7 @@ public final class ClientConfig {
   private final @Nullable String instrumentsDir;
   private final int maxStreamMessageBytes;
   private final int maxResponseBytes;
+  private final @Nullable ApiEnvironment apiEnvironment;
   private final Function<String, @Nullable String> environment;
 
   private static Map<String, @Nullable Object> defaultValues() {
@@ -104,6 +120,7 @@ public final class ClientConfig {
     d.put("instruments_dir", null);
     d.put("max_stream_message_bytes", 1_048_576);
     d.put("max_response_bytes", 64 * 1024 * 1024);
+    d.put("environment", null);
     return Collections.unmodifiableMap(d);
   }
 
@@ -215,6 +232,14 @@ public final class ClientConfig {
       throw fail("instruments_dir must be a non-empty path or null");
     }
     this.instrumentsDir = folderText;
+    Object chosen = v.get("environment");
+    if (chosen == null || chosen instanceof ApiEnvironment) {
+      this.apiEnvironment = (ApiEnvironment) chosen;
+    } else if (chosen instanceof String s && ApiEnvironment.ofWire(s) != null) {
+      this.apiEnvironment = ApiEnvironment.ofWire(s);
+    } else {
+      throw fail("environment must be 'production' or 'sandbox'");
+    }
     this.baseUrl = stripTrailingSlashes(text(v, "base_url"));
     this.wsUrl = ws;
     this.authorizeUrl = text(v, "authorize_url");
@@ -452,6 +477,17 @@ public final class ClientConfig {
   }
 
   /**
+   * The environment this configuration is for (§6.8).
+   *
+   * @return {@code null} when not set (production, or what {@code fromEnv} takes from {@code
+   *     TRADESMART_ENVIRONMENT}); a client's or stream's own configuration always has it set
+   * @since 2.3.0
+   */
+  public @Nullable ApiEnvironment apiEnvironment() {
+    return apiEnvironment;
+  }
+
+  /**
    * The environment {@code fromEnv} reads instead of the process environment.
    *
    * @return a variable name to its value or {@code null}; by default {@code System::getenv}
@@ -494,6 +530,7 @@ public final class ClientConfig {
     v.put("instruments_dir", instrumentsDir);
     v.put("max_stream_message_bytes", maxStreamMessageBytes);
     v.put("max_response_bytes", maxResponseBytes);
+    v.put("environment", apiEnvironment == null ? null : apiEnvironment.wire());
     return v;
   }
 
@@ -936,6 +973,20 @@ public final class ClientConfig {
      */
     public Builder maxResponseBytes(int value) {
       return set("max_response_bytes", value);
+    }
+
+    /**
+     * The environment this configuration is for (§6.8): {@link ApiEnvironment#SANDBOX} replaces
+     * every address left at its production default with the sandbox address and refuses the
+     * production host in the others. {@code null} (the default) is "not set": production, or, for
+     * {@code fromEnv}, the variable {@code TRADESMART_ENVIRONMENT}.
+     *
+     * @param value the environment, or {@code null} for not set
+     * @return this builder
+     * @since 2.3.0
+     */
+    public Builder apiEnvironment(@Nullable ApiEnvironment value) {
+      return set("environment", value);
     }
 
     /**

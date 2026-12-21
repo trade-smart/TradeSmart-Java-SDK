@@ -217,6 +217,9 @@ does.
 | `broker.refuseStreamLogin()` | The next stream login is refused (`AuthenticationException`) |
 | `broker.silenceStream()` / `broker.resumeStream()` | Stops / restarts answering heartbeats; the stream notices the silence in about 1 s and reconnects |
 
+**One stream per login is not enforced.** The broker keeps every stream open, where TradeSmart closes
+the older stream of a login ([Streaming](streaming.md)). Use one stream in your code, even if two work in a test.
+
 ### Closing the broker
 
 - `close()` closes every stream the broker built (waiting up to `OfflineBroker.CLOSE_TIMEOUT`, 5 s,
@@ -390,11 +393,13 @@ market, and never on a funded account.
 
 ## Offline broker or sandbox
 
-The offline broker runs inside your test, answers at once and fails on demand, so it suits fast
-tests and failure drills that a real server cannot produce on cue. Its replies are the SDK's
-understanding of the API, not TradeSmart's systems. If TradeSmart gives you access to a test
-environment, point `ClientConfig`'s URLs at it to confirm end to end, and keep the offline broker for
-fast tests and drills.
+The offline broker and TradeSmart's sandbox answer different questions: the broker is a local server
+inside your test (no account, keys or network; fills and failures on demand), the sandbox is TradeSmart's
+own test environment (an end-to-end check against its real systems; fills only against an opposite
+order). Keep both: the broker for fast tests and failure drills, the sandbox for a final run. See
+[The sandbox](sandbox.md#sandbox-or-offline-broker). A test that builds a client with `fromEnv()` should
+also point `TRADESMART_SANDBOX_TOKEN_FILE` at an empty temporary folder (and leave `TRADESMART_ENVIRONMENT` unset), or build the
+client explicitly.
 
 ## The SDK's own tests
 

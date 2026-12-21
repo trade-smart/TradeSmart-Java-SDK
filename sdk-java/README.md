@@ -4,12 +4,13 @@ TradeSmart's official SDK for the [TradeSmart API V2](https://apidocs.tradesmart
 the JVM (Java 17 or newer; Kotlin and Scala use it as it is). Log in once a day, read your account,
 find instruments, place and manage orders, and stream live prices and order updates.
 
-> **Version 2.2.0. TradeSmart SDK behaviour 2.0 — full.** Everything the
+> **Version 2.3.0. TradeSmart SDK behaviour 2.0 — full.** Everything the
 > behaviour contract requires or recommends is implemented and passes the shared conformance
 > vectors: OCO orders, option Greeks and analytics, the login command with saved keys, and an
 > offline broker for tests. Trading involves real money: read the
 > [Orders guide](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/orders.md)
-> before sending anything that changes state.
+> before sending anything that changes state, and try your program in the
+> [sandbox](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/sandbox.md) first.
 
 ## What you get
 
@@ -29,9 +30,12 @@ find instruments, place and manage orders, and stream live prices and order upda
 - **Live streaming:** prices and order updates over a WebSocket that reconnects and resubscribes by
   itself, and live option chains (`stream.optionChain`): a chain's rows, PCR and max pain kept
   current by touchline ticks, with contracts from the script master and no REST requests.
-- **A login command:** `java -jar tradesmart-2.2.0.jar login` logs in once a day in the browser and
+- **A login command:** `java -jar tradesmart-2.3.0.jar login` logs in once a day in the browser and
   saves the token (and the keys you typed, unless `--no-save-keys`) for `fromEnv()`, shared with
-  the Python and JavaScript SDKs.
+  every TradeSmart SDK (Python, JavaScript, Java, .NET, Go and Rust).
+- **The sandbox:** one switch (`apiEnvironment(ApiEnvironment.SANDBOX)` or
+  `TRADESMART_ENVIRONMENT=sandbox`) runs the same program against TradeSmart's test environment,
+  with its own login (`login --sandbox`), files and variables.
 - **An offline broker for tests:** `OfflineBroker` runs a local TradeSmart inside your test, REST
   and stream, with failure drills; your code uses the real clients.
 - **Exact numbers:** prices and money are `BigDecimal`, never `double`; no number in a response is
@@ -48,14 +52,14 @@ Maven:
 <dependency>
   <groupId>in.tradesmartonline</groupId>
   <artifactId>tradesmart</artifactId>
-  <version>2.2.0</version>
+  <version>2.3.0</version>
 </dependency>
 ```
 
 Gradle (Kotlin DSL):
 
 ```kotlin
-implementation("in.tradesmartonline:tradesmart:2.2.0")
+implementation("in.tradesmartonline:tradesmart:2.3.0")
 ```
 
 In a modular application add `requires in.tradesmartonline.sdk;` to your `module-info.java`.
@@ -75,9 +79,9 @@ No TradeSmart account yet? [Open one online](https://signup.tradesmartonline.in/
 
 ## Quick start
 
-Log in once a day (the token is valid until 06:00 IST) with `java -jar tradesmart-2.2.0.jar login`.
-The Python SDK's `python -m tradesmart login` and the JavaScript SDK's `npx tradesmart login` save
-the same login file, so one login serves every SDK. Or set `TRADESMART_CLIENT_ID` and
+Log in once a day (the token is valid until 06:00 IST) with `java -jar tradesmart-2.3.0.jar login`.
+Every TradeSmart SDK's login command (Python, JavaScript, Java, .NET, Go and Rust) saves the same
+login file, so one login serves every SDK. Or set `TRADESMART_CLIENT_ID` and
 `TRADESMART_ACCESS_TOKEN` in the environment. Then:
 
 ```java
@@ -132,6 +136,7 @@ API access, install, login, and a first order placed, checked, modified and canc
 | [Option Greeks](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/greeks.md) | `optionGreeks`, the models, the status rules, `OptionPricing` |
 | [Option analytics](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/analytics.md) | Live option chains, chain snapshots, PCR, max pain, buildup, `Analytics` |
 | [The login command](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/login.md) | `login`, `token-path`, `logout`, saved keys, Docker |
+| [The sandbox](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/sandbox.md) | TradeSmart's test environment: get access, log in with `--sandbox`, switch your code, go live |
 | [Errors](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/errors.md) | The exception tree and troubleshooting |
 | [Configuration](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/configuration.md) | Settings, environment variables, rate limits, retries, the JVM's connection settings |
 | [Threads and cancellation](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/docs/threads-and-cancellation.md) | Interrupts, `future.cancel`, the SDK's threads, virtual threads |

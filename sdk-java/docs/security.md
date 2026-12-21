@@ -101,7 +101,8 @@ the JVM's memory with one reply:
 
 ## Token and keys files
 
-The saved login (`token.json`) and the saved keys (`credentials.json`) are written owner-only:
+The saved login (`token.json`, `sandbox-token.json`) and the saved keys (`credentials.json`,
+`sandbox-credentials.json`) are written owner-only:
 
 - **Linux and macOS:** the file is `rw-------` and a folder the SDK creates is `rwx------`. When
   the SDK's own folder (the default location's, `$XDG_CONFIG_HOME/tradesmart` or

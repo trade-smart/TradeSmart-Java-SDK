@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import in.tradesmartonline.sdk.AccessToken;
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.AsyncTradeSmart;
 import in.tradesmartonline.sdk.ClientConfig;
 import in.tradesmartonline.sdk.TestClients;
@@ -116,9 +117,14 @@ class AsyncClientCoreTest {
       assertThatThrownBy(() -> ts.setAccessToken("bad token"))
           .isInstanceOf(ConfigurationException.class)
           .hasMessageNotContaining("bad token");
-      assertThat(ts.toString()).isEqualTo("AsyncTradeSmart(client_id=TEST123)");
+      assertThat(ts.toString())
+          .isEqualTo("AsyncTradeSmart(client_id=TEST123, environment=production)");
       assertThat(ts.clientId()).isEqualTo(ID);
-      assertThat(ts.config()).isEqualTo(ClientConfig.defaults());
+      assertThat(ts.config())
+          .isEqualTo(
+              ClientConfig.defaults().toBuilder()
+                  .apiEnvironment(ApiEnvironment.PRODUCTION)
+                  .build());
     }
   }
 
@@ -672,7 +678,8 @@ class AsyncClientCoreTest {
       assertThat(ts.accessToken()).isSameAs(token);
       assertThat(failure(ts.generateSession("auth-code")))
           .isExactlyInstanceOf(AuthenticationException.class)
-          .hasMessage("GenAcsTok failed: Invalid code");
+          .hasMessage(
+              "GenAcsTok failed: Invalid code (this client: production, v2api.tradesmartonline.in)");
       assertThat(failure(ts.generateSession("auth-code")))
           .isExactlyInstanceOf(AuthenticationException.class)
           .hasMessageContaining("restart the login");

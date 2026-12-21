@@ -1,6 +1,7 @@
 package in.tradesmartonline.sdk.impl.stream;
 
 import in.tradesmartonline.sdk.AccessToken;
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.ClientConfig;
 import in.tradesmartonline.sdk.Secret;
 import in.tradesmartonline.sdk.errors.AuthenticationException;
@@ -10,6 +11,7 @@ import in.tradesmartonline.sdk.errors.RequestTimeoutException;
 import in.tradesmartonline.sdk.errors.TradeSmartException;
 import in.tradesmartonline.sdk.errors.TransportException;
 import in.tradesmartonline.sdk.impl.auth.EnvResolver;
+import in.tradesmartonline.sdk.impl.auth.Environments;
 import in.tradesmartonline.sdk.impl.auth.Platform;
 import in.tradesmartonline.sdk.impl.auth.ResolvedCredentials;
 import in.tradesmartonline.sdk.impl.auth.TokenFile;
@@ -97,6 +99,15 @@ import org.jspecify.annotations.Nullable;
  */
 public final class StreamEngine implements Connection.Events {
 
+  /**
+   * The log line of a normal close (1000) by the server: what it does to an older stream of a login
+   * (§9.5).
+   */
+  private static final String CLOSED_BY_SERVER =
+      "WebSocket connection closed by the server (code 1000); reconnecting. "
+          + "If this repeats, another stream is probably using this login: "
+          + "TradeSmart keeps only the newest stream connection of a login";
+
   /** What a subscription is for. */
   public enum Kind {
     /** Touchline ({@code t} / {@code u}); takes instrument keys. */
@@ -134,21 +145,26 @@ public final class StreamEngine implements Connection.Events {
      * resolves them, but the App Key is ignored (a stream cannot log in). The saved login stays an
      * {@code AccessToken}, so its expiry is checked again before each (re)connect.
      *
-     * @param config the configuration (its {@code environment()} is read)
+     * @param config the resolved configuration (its {@code environment()} is read)
+     * @param source what decided its environment (the notes of a {@code fromEnv} error, §6.8)
      * @return the credentials
      * @throws in.tradesmartonline.sdk.errors.ConfigurationException without a usable token (the
      *     message names the login command)
      * @throws AuthenticationException when the saved login has expired
      */
-    public static Credentials fromEnv(ClientConfig config) {
+    public static Credentials fromEnv(ClientConfig config, Environments.Source source) {
+      ClientConfig resolvedConfig = Environments.resolve(config, true);
+      ApiEnvironment environment = Environments.effective(resolvedConfig);
       ResolvedCredentials resolved =
           EnvResolver.resolve(
-              config.environment(),
+              resolvedConfig.environment(),
               Platform.current(),
               Path.of("").toAbsolutePath(),
               Clock.systemUTC(),
               EnvResolver.Kind.STREAM,
-              config.checkTokenExpiry());
+              environment,
+              source,
+              resolvedConfig.checkTokenExpiry());
       Secret envToken = resolved.envToken();
       if (envToken != null) {
         return new Credentials(resolved.clientId(), envToken, null);
@@ -158,7 +174,7 @@ public final class StreamEngine implements Connection.Events {
         return of(resolved.clientId(), saved);
       }
       // Defensive: without an App Key the resolver never returns without a token.
-      throw new ConfigurationException("No access token; " + EnvResolver.LOGIN_HINT);
+      throw new ConfigurationException("No access token; " + Environments.loginHint(environment));
     }
 
     /**
@@ -193,6 +209,7 @@ public final class StreamEngine implements Connection.Events {
    * @param scheduler makes the engine's scheduler (its monotonic time, its timers and the bounded
    *     waits of close): {@link Scheduler#system} on a {@code tradesmart-scheduler} thread, or a
    *     test's fake time
+   * @param rootLog the {@code tradesmart} logger (the one INFO line of a sandbox stream, §6.8)
    */
   public record Seams(
       SdkLog log,
@@ -201,9 +218,10 @@ public final class StreamEngine implements Connection.Events {
       Supplier<HttpClient.Builder> httpBuilder,
       LongSupplier ticker,
       @Nullable Transport scriptMaster,
-      Supplier<Scheduler> scheduler) {
+      Supplier<Scheduler> scheduler,
+      SdkLog rootLog) {
 
-    /** These seams with the real scheduler. */
+    /** These seams with the real scheduler and the real root logger. */
     public Seams(
         SdkLog log,
         DoubleSupplier random,
@@ -221,6 +239,26 @@ public final class StreamEngine implements Connection.Events {
           () -> Scheduler.system("tradesmart-scheduler"));
     }
 
+    /** These seams with the real root logger. */
+    public Seams(
+        SdkLog log,
+        DoubleSupplier random,
+        Clock clock,
+        Supplier<HttpClient.Builder> httpBuilder,
+        LongSupplier ticker,
+        @Nullable Transport scriptMaster,
+        Supplier<Scheduler> scheduler) {
+      this(
+          log,
+          random,
+          clock,
+          httpBuilder,
+          ticker,
+          scriptMaster,
+          scheduler,
+          SdkLog.of("tradesmart"));
+    }
+
     /** The given logger, jitter and clock with the real {@code HttpClient.newBuilder()}. */
     public Seams(SdkLog log, DoubleSupplier random, Clock clock) {
       this(log, random, clock, HttpClient::newBuilder);
@@ -234,17 +272,22 @@ public final class StreamEngine implements Connection.Events {
 
     /** These seams with another monotonic ticker (nanoseconds). */
     public Seams withTicker(LongSupplier ticker) {
-      return new Seams(log, random, clock, httpBuilder, ticker, scriptMaster, scheduler);
+      return new Seams(log, random, clock, httpBuilder, ticker, scriptMaster, scheduler, rootLog);
     }
 
     /** These seams with another script-master transport ({@code null}: a real download). */
     public Seams withScriptMaster(@Nullable Transport scriptMaster) {
-      return new Seams(log, random, clock, httpBuilder, ticker, scriptMaster, scheduler);
+      return new Seams(log, random, clock, httpBuilder, ticker, scriptMaster, scheduler, rootLog);
     }
 
     /** These seams with another scheduler factory (one scheduler per engine). */
     public Seams withScheduler(Supplier<Scheduler> scheduler) {
-      return new Seams(log, random, clock, httpBuilder, ticker, scriptMaster, scheduler);
+      return new Seams(log, random, clock, httpBuilder, ticker, scriptMaster, scheduler, rootLog);
+    }
+
+    /** These seams with another root logger (the {@code tradesmart} logger). */
+    public Seams withRootLog(SdkLog rootLog) {
+      return new Seams(log, random, clock, httpBuilder, ticker, scriptMaster, scheduler, rootLog);
     }
 
     /** The real logger, {@code ThreadLocalRandom} and the system clock. */
@@ -360,6 +403,16 @@ public final class StreamEngine implements Connection.Events {
             daemon("tradesmart-stream"));
     this.scheduler = seams.scheduler().get();
     this.heartbeat = new Heartbeat(scheduler, config.heartbeatInterval(), this::heartbeatTick, log);
+  }
+
+  /** The client id the connect frame names (tests). */
+  public String clientId() {
+    return clientId;
+  }
+
+  /** The access token the connect frame carries (tests; masked until revealed). */
+  public Secret token() {
+    return token;
   }
 
   // --- state
@@ -828,7 +881,8 @@ public final class StreamEngine implements Connection.Events {
                     "WebSocket authentication rejected (s="
                         + ServerText.redactAndClean(
                             String.valueOf(ack.status()), ServerText.VALUE_LIMIT)
-                        + ")",
+                        + ")"
+                        + Environments.authNote(config, true),
                     "WebSocket",
                     null,
                     null,
@@ -1098,7 +1152,8 @@ public final class StreamEngine implements Connection.Events {
             "No WebSocket message for {}s; reconnecting",
             String.format(Locale.ROOT, "%.1f", 2 * config.heartbeatInterval()));
       } else {
-        log.warn("WebSocket connection lost; reconnecting");
+        log.warn(
+            link.closedNormally() ? CLOSED_BY_SERVER : "WebSocket connection lost; reconnecting");
       }
       // Only a connection that held for 2 × heartbeat (a healthy one, however it ended) resets the
       // attempt budget. Oversized drops are counted apart: a healthy connection restarts the count
@@ -1256,8 +1311,8 @@ public final class StreamEngine implements Connection.Events {
       throw new AuthenticationException(
           "Access token expired at "
               + TokenFile.formatTimestamp(held.expiresAt())
-              + " (tokens are valid until 06:00 IST); "
-              + EnvResolver.LOGIN_HINT,
+              + " (tokens are valid until 06:00 IST); log in again: "
+              + Environments.loginHint(Environments.effective(config)),
           "",
           null,
           null,

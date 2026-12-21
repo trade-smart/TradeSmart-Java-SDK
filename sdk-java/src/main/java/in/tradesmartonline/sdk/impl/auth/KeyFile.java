@@ -1,5 +1,6 @@
 package in.tradesmartonline.sdk.impl.auth;
 
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.Secret;
 import in.tradesmartonline.sdk.errors.KeyFileException;
 import in.tradesmartonline.sdk.impl.json.JsonNumber;
@@ -45,6 +46,9 @@ public final class KeyFile {
   /** The file name, beside the token file. */
   public static final String FILE_NAME = "credentials.json";
 
+  /** The sandbox's saved-keys file name (§6.8): never {@value #FILE_NAME}. */
+  public static final String SANDBOX_FILE_NAME = "sandbox-credentials.json";
+
   private static final String APP_KEY = "app_key";
   private static final String SECRET_KEY = "secret_key";
   private static final List<String> FIELDS = List.of(APP_KEY, SECRET_KEY);
@@ -59,6 +63,27 @@ public final class KeyFile {
    */
   public static Path pathFor(Path tokenFile) {
     return tokenFile.resolveSibling(FILE_NAME);
+  }
+
+  /**
+   * The saved-keys file name of {@code environment}.
+   *
+   * @param environment the environment
+   * @return {@value #FILE_NAME} or {@value #SANDBOX_FILE_NAME}
+   */
+  public static String fileName(ApiEnvironment environment) {
+    return environment == ApiEnvironment.SANDBOX ? SANDBOX_FILE_NAME : FILE_NAME;
+  }
+
+  /**
+   * The saved-keys file of {@code environment} in the folder of {@code tokenFile}.
+   *
+   * @param tokenFile the token file in use
+   * @param environment the environment
+   * @return the file beside it
+   */
+  public static Path pathFor(Path tokenFile, ApiEnvironment environment) {
+    return tokenFile.resolveSibling(fileName(environment));
   }
 
   /**

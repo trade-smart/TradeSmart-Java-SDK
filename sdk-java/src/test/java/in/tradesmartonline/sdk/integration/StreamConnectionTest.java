@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import in.tradesmartonline.sdk.AccessToken;
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.ClientConfig;
 import in.tradesmartonline.sdk.errors.APIException;
 import in.tradesmartonline.sdk.errors.AuthenticationException;
@@ -18,6 +19,7 @@ import in.tradesmartonline.sdk.errors.RequestTimeoutException;
 import in.tradesmartonline.sdk.errors.RequestValidationException;
 import in.tradesmartonline.sdk.errors.SubscriptionLimitException;
 import in.tradesmartonline.sdk.errors.TradeSmartException;
+import in.tradesmartonline.sdk.impl.auth.Environments;
 import in.tradesmartonline.sdk.impl.log.CapturedLog;
 import in.tradesmartonline.sdk.impl.stream.StreamEngine;
 import in.tradesmartonline.sdk.impl.stream.StreamEngine.Kind;
@@ -36,6 +38,7 @@ import in.tradesmartonline.sdk.support.TestWebSocketServer;
 import in.tradesmartonline.sdk.support.TestWebSocketServer.Peer;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.net.URI;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -103,6 +106,12 @@ class StreamConnectionTest {
   }
 
   // --- helpers -----------------------------------------------------------------------------------
+
+  /** The environment note of a rejected stream (§4.2): production, the test server's host. */
+  private String streamNote() {
+    URI url = URI.create(server.url());
+    return " (this stream: production, " + url.getHost() + ":" + url.getPort() + ")";
+  }
 
   /**
    * The test configuration. The auth timeout is long (a test of the timeout sets its own): under
@@ -308,7 +317,7 @@ class StreamConnectionTest {
     assertThat(states()).containsExactly(CONNECTING, AUTHENTICATING, CONNECTED);
     Peer peer = server.peer(0);
     assertThat(peer.requestLine()).isEqualTo("GET /NorenWSAPI/ HTTP/1.1");
-    assertThat(peer.headers("User-Agent")).containsExactly("tradesmart-java/2.2.0");
+    assertThat(peer.headers("User-Agent")).containsExactly("tradesmart-java/2.3.0");
     assertThat(peer.awaitTexts(1).get(0))
         .isEqualTo(
             "{\"t\":\"a\",\"uid\":\"TEST1\",\"actid\":\"TEST1\",\"source\":\"API\","
@@ -322,7 +331,7 @@ class StreamConnectionTest {
   @Test
   void aConfiguredUserAgentGetsTheSdkTokenAppended() throws Exception {
     connected(config().userAgent("my-app/1.0").build());
-    assertThat(server.peer(0).header("User-Agent")).isEqualTo("my-app/1.0 tradesmart-java/2.2.0");
+    assertThat(server.peer(0).header("User-Agent")).isEqualTo("my-app/1.0 tradesmart-java/2.3.0");
   }
 
   @Test
@@ -343,7 +352,7 @@ class StreamConnectionTest {
 
     assertThat(error)
         .isInstanceOf(AuthenticationException.class)
-        .hasMessage("WebSocket authentication rejected (s=Not_Ok)");
+        .hasMessage("WebSocket authentication rejected (s=Not_Ok)" + streamNote());
     assertThat(((APIException) error).endpoint()).isEqualTo("WebSocket");
     assertThat(engine.state()).isEqualTo(CLOSED);
     assertThat(states()).containsExactly(CONNECTING, AUTHENTICATING, CLOSED);
@@ -363,7 +372,7 @@ class StreamConnectionTest {
 
     assertThat(error)
         .isInstanceOf(AuthenticationException.class)
-        .hasMessage("WebSocket authentication rejected (s=bad X)");
+        .hasMessage("WebSocket authentication rejected (s=bad X)" + streamNote());
   }
 
   @Test
@@ -380,7 +389,8 @@ class StreamConnectionTest {
             "WebSocket authentication rejected (s="
                 + "s".repeat(500)
                 + Character.toString(0x2026)
-                + ")");
+                + ")"
+                + streamNote());
   }
 
   @Test
@@ -804,16 +814,47 @@ class StreamConnectionTest {
 
   @Test
   void anExpiredAccessTokenIsRefusedBeforeAnythingIsOpened() throws Exception {
+    anExpiredAccessTokenIsRefusedBeforeAnythingIsOpened(ApiEnvironment.PRODUCTION);
+  }
+
+  /** In the sandbox the expiry error names the sandbox login (§6.8), not the production one. */
+  @Test
+  void aSandboxStreamsExpiredAccessTokenNamesTheSandboxLogin() throws Exception {
+    anExpiredAccessTokenIsRefusedBeforeAnythingIsOpened(ApiEnvironment.SANDBOX);
+  }
+
+  /** The expiry error's ending in {@code environment}: the same lead-in as the client's. */
+  private static String expiryEnding(ApiEnvironment environment) {
+    return " (tokens are valid until 06:00 IST); log in again: "
+        + Environments.loginHint(environment);
+  }
+
+  /** Checks the expiry error's login hint against {@code environment}. */
+  private static void assertExpiryHint(Throwable error, ApiEnvironment environment) {
+    assertThat(error.getMessage()).endsWith(expiryEnding(environment));
+    if (environment == ApiEnvironment.SANDBOX) {
+      assertThat(error.getMessage()).contains("login --sandbox");
+    } else {
+      assertThat(error.getMessage()).doesNotContain("--sandbox");
+    }
+  }
+
+  private void anExpiredAccessTokenIsRefusedBeforeAnythingIsOpened(ApiEnvironment environment)
+      throws Exception {
     FakeScheduler fake = fakeTime();
     AccessToken expired = AccessToken.of(TOKEN, OffsetDateTime.parse("2020-01-01T00:00:00Z"));
     StreamEngine engine =
-        engine(StreamEngine.Credentials.of(CLIENT, expired), config().build(), new MutableClock());
+        engine(
+            StreamEngine.Credentials.of(CLIENT, expired),
+            config().apiEnvironment(environment).build(),
+            new MutableClock());
 
     Throwable error = failure(engine.connect());
 
     assertThat(error)
         .isInstanceOf(AuthenticationException.class)
         .hasMessageStartingWith("Access token expired at 2020-01-01T06:00:00+05:30");
+    assertExpiryHint(error, environment);
     assertThat(error.getMessage()).doesNotContain(TOKEN);
     assertThat(engine.state()).isEqualTo(CLOSED);
     assertThat(states()).containsExactly(CLOSED);
@@ -1020,6 +1061,20 @@ class StreamConnectionTest {
   // --- reconnect (§9.5, §9.6) --------------------------------------------------------------------
 
   @Test
+  void aNormalCloseByTheServerNamesTheLikelySecondStream() throws Exception {
+    StreamEngine engine = connected(config().build());
+
+    server.peer(0).sendClose(1000);
+
+    await(() -> engine.reconnectCount() == 1, "the reconnect");
+    assertThat(log.messages("WARN"))
+        .containsExactly(
+            "WebSocket connection closed by the server (code 1000); reconnecting. "
+                + "If this repeats, another stream is probably using this login: "
+                + "TradeSmart keeps only the newest stream connection of a login");
+  }
+
+  @Test
   void aServerCloseReconnectsAndReplaysTheSubscriptions() throws Exception {
     StreamEngine engine = connected(config().build());
     engine.subscribe(Kind.TOUCHLINE, keys("NSE|22", "NSE|1"));
@@ -1045,7 +1100,7 @@ class StreamConnectionTest {
     assertThat(states())
         .containsExactly(CONNECTING, AUTHENTICATING, CONNECTED, RECONNECTING, CONNECTED);
     assertThat(log.messages("WARN")).contains("WebSocket connection lost; reconnecting");
-    assertThat(second.header("User-Agent")).isEqualTo("tradesmart-java/2.2.0");
+    assertThat(second.header("User-Agent")).isEqualTo("tradesmart-java/2.3.0");
   }
 
   /**
@@ -1198,12 +1253,25 @@ class StreamConnectionTest {
 
   @Test
   void aTokenExpiredByTheTimeOfAReconnectEndsTheStreamWithoutOpeningASocket() throws Exception {
+    aTokenExpiredByTheTimeOfAReconnectEndsTheStream(ApiEnvironment.PRODUCTION);
+  }
+
+  @Test
+  void aSandboxStreamsTokenExpiredAtAReconnectNamesTheSandboxLogin() throws Exception {
+    aTokenExpiredByTheTimeOfAReconnectEndsTheStream(ApiEnvironment.SANDBOX);
+  }
+
+  private void aTokenExpiredByTheTimeOfAReconnectEndsTheStream(ApiEnvironment environment)
+      throws Exception {
     FakeScheduler fake = fakeTime();
     server.onText(TestWebSocketServer.autoAck());
     MutableClock clock = new MutableClock();
     AccessToken token = AccessToken.of(TOKEN, clock.instant().atOffset(java.time.ZoneOffset.UTC));
     StreamEngine engine =
-        engine(StreamEngine.Credentials.of(CLIENT, token), config().build(), clock);
+        engine(
+            StreamEngine.Credentials.of(CLIENT, token),
+            config().apiEnvironment(environment).build(),
+            clock);
     engine.connect().get(WAIT.toSeconds(), TimeUnit.SECONDS);
 
     clock.advance(Duration.ofDays(1));
@@ -1215,6 +1283,7 @@ class StreamConnectionTest {
     assertThat(engine.terminalError())
         .isInstanceOf(AuthenticationException.class)
         .hasMessageStartingWith("Access token expired at ");
+    assertExpiryHint(java.util.Objects.requireNonNull(engine.terminalError()), environment);
     assertNoTimerLeft(fake);
     assertThat(server.handshakeCount()).isEqualTo(1);
   }

@@ -16,9 +16,9 @@ command with saved keys, and an offline broker for tests.
 1. **Get API access** on the TradeSmart web platform (<https://web.tradesmartonline.in/api>): generate
    an API key with your static IP and the Redirect URL `http://127.0.0.1:8080/callback`. The dashboard
    shows an **App ID**; that is the **App Key** of this SDK.
-2. **Add the dependency** `in.tradesmartonline:tradesmart:2.2.0` (Java 17 or newer).
-3. **Log in** once a day (the token is valid until 06:00 IST) with `java -jar tradesmart-2.2.0.jar login`
-   (or the Python or JavaScript SDK's login command: all three save the same login).
+2. **Add the dependency** `in.tradesmartonline:tradesmart:2.3.0` (Java 17 or newer).
+3. **Log in** once a day (the token is valid until 06:00 IST) with `java -jar tradesmart-2.3.0.jar login`
+   (or any TradeSmart SDK's login command: all six save the same login).
 4. **Call the API** with `TradeSmart.fromEnv()`: no keys in your code.
 5. **Place, check, modify and cancel** your first order.
 
@@ -35,6 +35,7 @@ Step by step, with copy-paste code: **[Your first order in 10 minutes](getting-s
 | [Option Greeks](greeks.md) | `optionGreeks`: models, underlying selection, rates, units, `status`; the pure functions of `OptionPricing` |
 | [Option analytics](analytics.md) | The live option chain, `optionChainSnapshot` with PCR and max pain, `buildup`, the functions of `Analytics` |
 | [The login command](login.md) | `java -jar` `login`, `token-path`, `logout`; options, saved keys, Docker, the module path |
+| [The sandbox](sandbox.md) | TradeSmart's test environment: get access, log in with `--sandbox`, switch your code, go live, how it differs |
 | [Errors](errors.md) | The exception tree, what each exception carries, what "unknown" means, troubleshooting |
 | [Configuration](configuration.md) | Every `ClientConfig` setting, environment variables, the saved login, rate limits and retries, the JVM's connection settings |
 | [Threads and cancellation](threads-and-cancellation.md) | Interrupts, `future.cancel`, timeouts on futures, which thread runs your code, virtual threads |
@@ -72,7 +73,7 @@ A block that uses the `greeks`, `analytics` or `testing` package imports its cla
 
 - [Examples](https://github.com/trade-smart/TradeSmart-Java-SDK/tree/main/sdk-java/examples):
   runnable programs (login, read your account, quotes and candles, place and cancel on a test
-  account, a stream, a sliced order, GTT, OCO, Greeks, analytics, a live option chain, and a JUnit
+  account, a stream, a sliced order, GTT, OCO, Greeks, analytics, a live option chain, a sandbox check, and a JUnit
   test on the offline broker).
 - [Changelog](https://github.com/trade-smart/TradeSmart-Java-SDK/blob/main/sdk-java/CHANGELOG.md).
 

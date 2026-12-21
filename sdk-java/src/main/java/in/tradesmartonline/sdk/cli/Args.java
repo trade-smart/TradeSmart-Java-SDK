@@ -25,6 +25,7 @@ import org.jspecify.annotations.Nullable;
  * @param listenHost {@code --listen-host}, an IPv4 literal (default {@code 127.0.0.1})
  * @param noSaveKeys {@code --no-save-keys}
  * @param forgetKeys {@code --forget-keys}
+ * @param sandbox {@code --sandbox}: the TradeSmart sandbox (UAT) instead of production (§6.8)
  */
 public record Args(
     String command,
@@ -35,7 +36,8 @@ public record Args(
     boolean noBrowser,
     String listenHost,
     boolean noSaveKeys,
-    boolean forgetKeys) {
+    boolean forgetKeys,
+    boolean sandbox) {
 
   /** The command of {@code -h} / {@code --help}. */
   public static final String HELP = "help";
@@ -58,9 +60,9 @@ public record Args(
   /** Options without a value, per command. */
   private static final Map<String, Set<String>> FLAGS =
       Map.of(
-          "login", Set.of("--no-browser", "--no-save-keys"),
-          "token-path", Set.of(),
-          "logout", Set.of("--forget-keys"));
+          "login", Set.of("--no-browser", "--no-save-keys", "--sandbox"),
+          "token-path", Set.of("--sandbox"),
+          "logout", Set.of("--forget-keys", "--sandbox"));
 
   private static final Pattern PORT = Pattern.compile("\\+?[0-9]+");
   private static final String OCTET = "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])";
@@ -91,7 +93,7 @@ public record Args(
       start = 1;
     }
     if (argv.contains("-h") || argv.contains("--help")) {
-      return new Args(HELP, null, null, null, DEFAULT_PORT, false, LOOPBACK, false, false);
+      return new Args(HELP, null, null, null, DEFAULT_PORT, false, LOOPBACK, false, false, false);
     }
     Set<String> valued = VALUED.getOrDefault(command, Set.of());
     Set<String> flags = FLAGS.getOrDefault(command, Set.of());
@@ -103,6 +105,7 @@ public record Args(
     boolean noBrowser = false;
     boolean noSaveKeys = false;
     boolean forgetKeys = false;
+    boolean sandbox = false;
     for (int i = start; i < argv.size(); i++) {
       String arg = argv.get(i);
       if (!arg.startsWith("--") || arg.equals("--")) {
@@ -118,6 +121,7 @@ public record Args(
         switch (name) {
           case "--no-browser" -> noBrowser = true;
           case "--no-save-keys" -> noSaveKeys = true;
+          case "--sandbox" -> sandbox = true;
           default -> forgetKeys = true;
         }
         continue;
@@ -153,7 +157,16 @@ public record Args(
     int port = portText == null ? DEFAULT_PORT : port(portText);
     String listenHost = hostText == null ? LOOPBACK : ipv4(hostText);
     return new Args(
-        command, tokenFile, clientId, appKey, port, noBrowser, listenHost, noSaveKeys, forgetKeys);
+        command,
+        tokenFile,
+        clientId,
+        appKey,
+        port,
+        noBrowser,
+        listenHost,
+        noSaveKeys,
+        forgetKeys,
+        sandbox);
   }
 
   private static int port(String text) throws UsageException {
@@ -211,10 +224,18 @@ public record Args(
         "All commands:",
         "  --token-file PATH   token file to use instead of TRADESMART_TOKEN_FILE or the per-user"
             + " default",
+        "                      (TRADESMART_SANDBOX_TOKEN_FILE with --sandbox)",
+        "  --sandbox           use the TradeSmart sandbox (UAT), not your live account: its login"
+            + " page,",
+        "                      sandbox-token.json, sandbox-credentials.json and only the"
+            + " TRADESMART_SANDBOX_*",
+        "                      variables (also selected by TRADESMART_ENVIRONMENT=sandbox)",
         "",
         "login:",
-        "  --client-id ID      your TradeSmart client id (else TRADESMART_CLIENT_ID)",
-        "  --app-key KEY       your app's App Key; prefer TRADESMART_APP_KEY or the prompt",
+        "  --client-id ID      your TradeSmart client id (else TRADESMART_CLIENT_ID; with --sandbox"
+            + " TRADESMART_SANDBOX_CLIENT_ID)",
+        "  --app-key KEY       your app's App Key; prefer TRADESMART_APP_KEY (with --sandbox",
+        "                      TRADESMART_SANDBOX_APP_KEY) or the prompt",
         "                      (command-line arguments are visible to other local users)",
         "  --port PORT         local port of the redirect URL http://"
             + LOOPBACK
@@ -240,8 +261,8 @@ public record Args(
         "                      every client id when --client-id is not given",
         "  --client-id ID      with --forget-keys: forget only the keys of this client id",
         "",
-        "The secret key is read from TRADESMART_SECRET_KEY, the saved keys or a prompt without"
-            + " echo.",
+        "The secret key is read from TRADESMART_SECRET_KEY (TRADESMART_SANDBOX_SECRET_KEY with"
+            + " --sandbox), the saved keys or a prompt without echo.",
         "Exit codes: 0 success, 1 login failed or cancelled, 2 usage or configuration error.");
   }
 }

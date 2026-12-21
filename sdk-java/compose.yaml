@@ -6,9 +6,10 @@
 #   docker compose run --rm dev ./mvnw -o -Perrorprone -DskipTests compile   # Error Prone + NullAway
 #   docker compose run --rm jdk17 ./mvnw -o test           # floor; also jdk21, jdk27
 #   docker compose run --rm live ./mvnw -o test -Plive     # opt-in read-only live suite (the only service with network)
-#   docker compose run --rm dev ./mvnw -o -B -Pdriver clean test-compile   # the live-order driver build (run book)
+#   docker compose run --rm dev ./mvnw -o -B -Pdriver clean test-compile   # the live-order driver build
 #   docker compose run --rm dev ./mvnw -o -q package -DskipTests   # once, for the login service below
 #   docker compose run --rm --service-ports login --client-id <ID>   # browser login (see the service)
+#   docker compose run --rm --service-ports login --sandbox --client-id <SANDBOX_ID>   # the sandbox
 # Only `deps`, `live` and `login` have a network; the test services run with `network_mode: none`
 # (loopback still works). The JDK 17, 21 and 27 runs build into target/jdk17, target/jdk21 and
 # target/jdk27 (pom.xml profiles activated by the running JDK), so they never reuse dev's classes.
@@ -19,7 +20,7 @@ x-sdk: &sdk
     - ..:/repo
     # The Maven repository, shared by every service (filled by `deps`), never on the host.
     - m2:/root/.m2
-    # Saved login, shared with the Python and JavaScript SDKs' compose projects (same volume).
+    # Saved login, shared with the other TradeSmart SDKs' compose projects (same volume).
     - tradesmart-login:/root/.config/tradesmart
   working_dir: /repo/sdk-java
   environment:
@@ -133,12 +134,13 @@ services:
   # Browser login from Docker with an automatic redirect. It runs the packaged jar, so build it
   # first (docker compose run --rm dev ./mvnw -o -q package -DskipTests), then:
   #   docker compose run --rm --service-ports login --client-id <ID>
+  #   docker compose run --rm --service-ports login --sandbox --client-id <SANDBOX_ID>
   # The port is published on the host's loopback only (never 0.0.0.0); the redirect URL
   # registered with TradeSmart stays http://127.0.0.1:8080/callback. The login (and the keys it
   # saves, credentials.json, owner-only, not encrypted) goes to the tradesmart-login volume,
-  # shared with the Python and JavaScript SDKs' compose projects; remove it with
-  #   docker compose run --rm dev java -jar target/tradesmart-2.2.0.jar logout
-  # (add --forget-keys to remove the saved keys too).
+  # shared with the other TradeSmart SDKs' compose projects; remove it with
+  #   docker compose run --rm dev java -jar target/tradesmart-2.3.0.jar logout
+  # (add --forget-keys to remove the saved keys too; add --sandbox for the sandbox login).
   login:
     <<: *sdk
     build:
@@ -146,9 +148,45 @@ services:
       args:
         JDK: "25"
     image: tradesmart-java-dev:jdk25
+    # Its own list replaces the shared block's (a YAML merge is shallow), so it repeats every
+    # shared name, then adds the environment switch and the sandbox values (this service only).
+    # No sandbox token-file variable: a host path means nothing inside the container, whose
+    # volume holds both default token files.
+    environment:
+      - TRADESMART_LIVE_TESTS
+      - TRADESMART_LIVE_ORDER_TESTS
+      - TRADESMART_LIVE_ORDER_ACCOUNT
+      - TRADESMART_LIVE_ORDER_OUTSIDE_HOURS
+      - TRADESMART_LIVE_ORDER_FUNDED
+      - TRADESMART_LIVE_ORDER_FILLS
+      - TRADESMART_LIVE_ORDER_MAX_BALANCE
+      - TRADESMART_LIVE_ORDER_UAT_IGNORE_OPEN
+      - TRADESMART_LIVE_ORDER_UAT_MATRIX
+      - TRADESMART_LIVE_SDKS
+      - TRADESMART_UAT_RUN_ID
+      - TRADESMART_LIVE_MOCK_SESSION
+      - TRADESMART_LIVE_MOCK_CONFIRM
+      - TRADESMART_CLIENT_ID
+      - TRADESMART_ACCESS_TOKEN
+      - TRADESMART_APP_KEY
+      - TRADESMART_SECRET_KEY
+      - TRADESMART_BASE_URL
+      - TRADESMART_ENV
+      - TRADESMART_ENV_BASE_URL
+      - TRADESMART_ENV_WS_URL
+      - TRADESMART_ENV_AUTHORIZE_URL
+      - TRADESMART_ENV_SCRIPT_MASTER_URL
+      - TRADESMART_ENV_APP_KEY
+      - TRADESMART_ENV_SECRET_KEY
+      - TRADESMART_TOKEN_FILE
+      - TRADESMART_ENVIRONMENT
+      - TRADESMART_SANDBOX_CLIENT_ID
+      - TRADESMART_SANDBOX_APP_KEY
+      - TRADESMART_SANDBOX_SECRET_KEY
+      - TRADESMART_SANDBOX_ACCESS_TOKEN
     ports:
       - "127.0.0.1:8080:8080"
-    entrypoint: ["java", "-jar", "target/tradesmart-2.2.0.jar", "login", "--listen-host", "0.0.0.0"]
+    entrypoint: ["java", "-jar", "target/tradesmart-2.3.0.jar", "login", "--listen-host", "0.0.0.0"]
 
 volumes:
   m2:

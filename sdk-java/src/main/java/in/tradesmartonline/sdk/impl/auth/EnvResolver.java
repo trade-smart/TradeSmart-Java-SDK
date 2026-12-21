@@ -1,10 +1,11 @@
 package in.tradesmartonline.sdk.impl.auth;
 
 import in.tradesmartonline.sdk.AccessToken;
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.Secret;
-import in.tradesmartonline.sdk.Version;
 import in.tradesmartonline.sdk.errors.AuthenticationException;
 import in.tradesmartonline.sdk.errors.ConfigurationException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.Objects;
@@ -18,16 +19,6 @@ import org.jspecify.annotations.Nullable;
  * command, never a token, a key or the token file's contents.
  */
 public final class EnvResolver {
-
-  /**
-   * How to log in: this SDK's login command, or the Python or JavaScript one (all three save the
-   * same login).
-   */
-  public static final String LOGIN_HINT =
-      "log in with `java -jar tradesmart-"
-          + Version.VERSION
-          + ".jar login` (or the Python SDK's `python -m tradesmart login`, or the JavaScript"
-          + " SDK's `npx tradesmart login`)";
 
   /** Who the values are for: a client reads the App Key and Secret Key, a stream does not. */
   public enum Kind {
@@ -72,18 +63,96 @@ public final class EnvResolver {
       Clock clock,
       Kind kind,
       boolean checkTokenExpiry) {
+    return resolve(env, platform, cwd, clock, kind, ApiEnvironment.PRODUCTION, checkTokenExpiry);
+  }
+
+  /**
+   * As {@link #resolve(Function, Platform, Path, Clock, Kind, boolean)} for {@code environment}
+   * (§6.8): the sandbox reads only its own {@code TRADESMART_SANDBOX_*} variables and its own saved
+   * login, production only {@code TRADESMART_*} and its own; the messages name that environment's
+   * variables and login command.
+   *
+   * @param env the environment variables
+   * @param platform whose token-file location rules apply
+   * @param cwd the current folder
+   * @param clock this computer's clock
+   * @param kind a client or a stream
+   * @param environment the effective environment of the client or stream
+   * @param checkTokenExpiry whether an expired saved login is not used
+   * @return the values
+   * @throws ConfigurationException as above
+   * @throws AuthenticationException when the saved login has expired and there is no App Key
+   */
+  public static ResolvedCredentials resolve(
+      Function<String, @Nullable String> env,
+      Platform platform,
+      Path cwd,
+      Clock clock,
+      Kind kind,
+      ApiEnvironment environment,
+      boolean checkTokenExpiry) {
+    return resolve(
+        env,
+        platform,
+        cwd,
+        clock,
+        kind,
+        environment,
+        Environments.Source.DEFAULT,
+        checkTokenExpiry);
+  }
+
+  /**
+   * As {@link #resolve(Function, Platform, Path, Clock, Kind, ApiEnvironment, boolean)}, knowing
+   * what decided the environment (§6.8): when {@code TRADESMART_ENVIRONMENT} chose the sandbox,
+   * every error (and the delayed one) ends with the variable note; in production, when no saved
+   * login exists and the per-user default sandbox login does (existence only, never read), the
+   * error points at it, naming only the configuration when the configuration set production.
+   *
+   * @param env the environment variables
+   * @param platform whose token-file location rules apply
+   * @param cwd the current folder
+   * @param clock this computer's clock
+   * @param kind a client or a stream
+   * @param environment the effective environment of the client or stream
+   * @param source what decided {@code environment}
+   * @param checkTokenExpiry whether an expired saved login is not used
+   * @return the values
+   * @throws ConfigurationException as above
+   * @throws AuthenticationException when the saved login has expired and there is no App Key
+   */
+  public static ResolvedCredentials resolve(
+      Function<String, @Nullable String> env,
+      Platform platform,
+      Path cwd,
+      Clock clock,
+      Kind kind,
+      ApiEnvironment environment,
+      Environments.Source source,
+      boolean checkTokenExpiry) {
     boolean client = kind == Kind.CLIENT;
-    String clientId = TokenFile.value(env, "TRADESMART_CLIENT_ID");
-    String envToken = TokenFile.value(env, "TRADESMART_ACCESS_TOKEN");
-    String appKey = client ? TokenFile.value(env, "TRADESMART_APP_KEY") : null;
-    String secretKey = client ? TokenFile.value(env, "TRADESMART_SECRET_KEY") : null;
+    Environments.Variables names = Environments.variables(environment);
+    String hint = Environments.loginHint(environment);
+    String note =
+        source == Environments.Source.VARIABLE && environment == ApiEnvironment.SANDBOX
+            ? " " + Environments.VARIABLE_NOTE
+            : "";
+    String clientId = TokenFile.value(env, names.clientId());
+    String envToken = TokenFile.value(env, names.accessToken());
+    String appKey = client ? TokenFile.value(env, names.appKey()) : null;
+    String secretKey = client ? TokenFile.value(env, names.secretKey()) : null;
     if (envToken != null && clientId == null) {
       // Never pair a token from the environment with the saved login's client id.
       throw new ConfigurationException(
-          "TRADESMART_ACCESS_TOKEN is set but TRADESMART_CLIENT_ID is not; set both, or unset"
-              + " TRADESMART_ACCESS_TOKEN and "
-              + LOGIN_HINT
-              + " to use the saved login");
+          names.accessToken()
+              + " is set but "
+              + names.clientId()
+              + " is not; set both, or unset "
+              + names.accessToken()
+              + " and "
+              + hint
+              + " to use the saved login"
+              + note);
     }
 
     if (clientId != null && envToken != null) {
@@ -95,15 +164,24 @@ public final class EnvResolver {
           null,
           secret(appKey),
           secret(secretKey),
-          locationIfKnown(env, platform, cwd),
+          locationIfKnown(env, platform, cwd, environment),
+          null,
           null);
     }
 
-    Path tokenFile = TokenFile.resolvePath(env, platform, cwd);
+    Path tokenFile = TokenFile.resolvePath(env, platform, cwd, environment);
     StoredLogin saved = null;
     String problem = "there is no saved login at " + tokenFile;
+    // "; <hint>", or nothing when the problem already names the login command (§6.8).
+    String tail = "; " + hint;
     try {
-      saved = TokenFile.read(tokenFile, clock).orElse(null);
+      saved = TokenFile.read(tokenFile, clock, environment).orElse(null);
+      if (saved == null && environment == ApiEnvironment.PRODUCTION) {
+        note = sandboxLoginNote(env, platform, cwd, source == Environments.Source.CONFIG);
+      }
+    } catch (TokenFile.OtherEnvironmentLoginException e) {
+      problem = Objects.requireNonNullElse(e.getMessage(), "the saved login cannot be used");
+      tail = "";
     } catch (ConfigurationException e) {
       // The token file's own message: it names the file and the problem, never the contents.
       problem = Objects.requireNonNullElse(e.getMessage(), "the saved login cannot be used");
@@ -111,7 +189,7 @@ public final class EnvResolver {
     if (clientId == null) {
       if (saved == null) {
         throw new ConfigurationException(
-            "TRADESMART_CLIENT_ID is not set and " + problem + "; " + LOGIN_HINT);
+            names.clientId() + " is not set and " + problem + tail + note);
       }
       clientId = saved.clientId();
     }
@@ -138,10 +216,10 @@ public final class EnvResolver {
     if (savedToken == null && appKey == null) {
       if (expired) {
         throw new AuthenticationException(
-            "No usable access token: " + problem + "; " + LOGIN_HINT, "", null, null, null, null);
+            "No usable access token: " + problem + tail + note, "", null, null, null, null);
       }
       throw new ConfigurationException(
-          "No access token: TRADESMART_ACCESS_TOKEN is not set and " + problem + "; " + LOGIN_HINT);
+          "No access token: " + names.accessToken() + " is not set and " + problem + tail + note);
     }
     return new ResolvedCredentials(
         clientId,
@@ -150,18 +228,56 @@ public final class EnvResolver {
         secret(appKey),
         secret(secretKey),
         tokenFile,
-        savedToken != null ? null : problem);
+        savedToken != null ? null : problem,
+        savedToken != null
+            ? null
+            : "No access token set: " + problem + tail + " or call generateSession()" + note);
   }
 
   private static @Nullable Secret secret(@Nullable String value) {
     return value == null ? null : Secret.of(value);
   }
 
+  /**
+   * For a production {@code fromEnv} that found no saved login: a pointer to the per-user default
+   * sandbox login when that file exists (never read; never a path from {@code
+   * TRADESMART_SANDBOX_TOKEN_FILE}, which production does not read); else empty.
+   *
+   * @param inConfig the configuration itself set production (the variable would conflict), so the
+   *     pointer names only the configuration
+   */
+  private static String sandboxLoginNote(
+      Function<String, @Nullable String> env, Platform platform, Path cwd, boolean inConfig) {
+    Path path;
+    try {
+      path = TokenFile.defaultPath(env, platform, cwd, ApiEnvironment.SANDBOX);
+    } catch (ConfigurationException e) {
+      return "";
+    }
+    boolean exists;
+    try {
+      exists = Files.exists(path);
+    } catch (SecurityException e) {
+      exists = false;
+    }
+    if (!exists) {
+      return "";
+    }
+    return " (a sandbox login exists at "
+        + path
+        + "; for the sandbox set environment sandbox "
+        + (inConfig ? "in the config" : "or " + Environments.VARIABLE + "=sandbox")
+        + ")";
+  }
+
   /** The token file's location, or {@code null} when the home folder it needs is unknown. */
   private static @Nullable Path locationIfKnown(
-      Function<String, @Nullable String> env, Platform platform, Path cwd) {
+      Function<String, @Nullable String> env,
+      Platform platform,
+      Path cwd,
+      ApiEnvironment environment) {
     try {
-      return TokenFile.resolvePath(env, platform, cwd);
+      return TokenFile.resolvePath(env, platform, cwd, environment);
     } catch (ConfigurationException e) {
       return null;
     }

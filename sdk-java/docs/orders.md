@@ -80,7 +80,7 @@ client.modifyOrder(
 acknowledges the request (`stat: Ok`); the reply does not say whether the order changed. On the
 production server a modify can be acknowledged and leave the order exactly as it was, with no
 refusal in its order history (seen twice on 28 Nov 2026, a futures and an options order; one new
-price was at the circuit limit); a modify can also be applied only in part (on UAT a change from
+price was at the circuit limit); a modify can also be applied only in part (in the sandbox a change from
 `LIMIT` to `SL-LMT` kept the type and stored the trigger). Confirm the change before relying on it:
 compare each field you changed with the order's row in `client.orders()` (one row per order) or with
 the order's update on the stream; `client.orderHistory(orderId)` may show no new entry, even

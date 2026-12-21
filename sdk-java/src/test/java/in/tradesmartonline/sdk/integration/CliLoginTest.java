@@ -72,6 +72,10 @@ class CliLoginTest {
   private static final String TOKEN = "synthetic-access-token-0123456789";
   private static final String CODE = "synthetic-auth-code-42";
   private static final String PROG = Cli.PROG;
+
+  /** The environment note of a refusal the production server sent (§4.2). */
+  private static final String NOTE = " (this client: production, v2api.tradesmartonline.in)";
+
   private static final Instant NOW = Instant.parse("2026-11-26T10:00:00Z");
   private static final byte[] LOOPBACK = {127, 0, 0, 1};
 
@@ -770,7 +774,7 @@ class CliLoginTest {
 
     assertThat(run("--no-browser")).isOne();
 
-    assertThat(errLines()).containsExactly("Login failed: GenAcsTok failed: Invalid code");
+    assertThat(errLines()).containsExactly("Login failed: GenAcsTok failed: Invalid code" + NOTE);
     assertThat(h.transport.count()).isOne();
     assertThat(defaultTokenFile()).doesNotExist();
   }
@@ -880,7 +884,8 @@ class CliLoginTest {
 
     assertThat(run("--no-browser")).isOne();
 
-    assertThat(errLines()).containsExactly("Login failed: GenAcsTok failed: Invalid [31mcode");
+    assertThat(errLines())
+        .containsExactly("Login failed: GenAcsTok failed: Invalid [31mcode" + NOTE);
     assertThat(err()).doesNotContain("\u001b");
   }
 
@@ -1073,7 +1078,7 @@ class CliLoginTest {
 
     assertThat(errLines())
         .containsExactly(
-            "Login failed: GenAcsTok failed: Invalid checksum",
+            "Login failed: GenAcsTok failed: Invalid checksum" + NOTE,
             "The keys saved for TEST123 in "
                 + keysFile()
                 + " were used. If they are wrong or were changed on the API Dashboard, forget"

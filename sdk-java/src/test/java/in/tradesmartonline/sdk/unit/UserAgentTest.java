@@ -11,18 +11,18 @@ class UserAgentTest {
 
   @Test
   void theDefaultIsTheSdkToken() {
-    assertThat(UserAgent.of(ClientConfig.defaults())).isEqualTo("tradesmart-java/2.2.0");
+    assertThat(UserAgent.of(ClientConfig.defaults())).isEqualTo("tradesmart-java/2.3.0");
   }
 
   @Test
   void aConfiguredValueGetsTheTokenAppended() {
     assertThat(UserAgent.of(ClientConfig.builder().userAgent("my-app/1.0").build()))
-        .isEqualTo("my-app/1.0 tradesmart-java/2.2.0");
+        .isEqualTo("my-app/1.0 tradesmart-java/2.3.0");
   }
 
   @Test
   void aValueAlreadyHoldingTheTokenIsKept() {
-    assertThat(UserAgent.of(ClientConfig.builder().userAgent("x tradesmart-java/2.2.0 y").build()))
-        .isEqualTo("x tradesmart-java/2.2.0 y");
+    assertThat(UserAgent.of(ClientConfig.builder().userAgent("x tradesmart-java/2.3.0 y").build()))
+        .isEqualTo("x tradesmart-java/2.3.0 y");
   }
 }

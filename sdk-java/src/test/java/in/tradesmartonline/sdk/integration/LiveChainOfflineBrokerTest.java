@@ -443,6 +443,67 @@ class LiveChainOfflineBrokerTest {
     get(chain.close());
   }
 
+  /** SENSEX options 83900..84100 as BFO files them: the {@code Symbol} is {@code BSXOPT}. */
+  private OfflineBroker sensexBroker() {
+    OfflineBroker broker = new OfflineBroker();
+    open.add(broker);
+    DateTimeFormatter month = DateTimeFormatter.ofPattern("yyMMM", Locale.ROOT);
+    int token = 70000;
+    for (int strike = 83900; strike <= 84100; strike += 100) {
+      for (String type : List.of("CE", "PE")) {
+        broker.addInstrument(
+            OfflineBroker.Instrument.builder(
+                    "BFO",
+                    String.valueOf(token++),
+                    ("SENSEX" + EXPIRY.format(month) + strike + type).toUpperCase(Locale.ROOT))
+                .lotSize(20)
+                .instrument("OPTIDX")
+                .expiry(EXPIRY)
+                .strike(strike)
+                .optionType(type)
+                .underlying("BSXOPT")
+                .build());
+      }
+    }
+    return broker;
+  }
+
+  @Test
+  void bfoChainOpensByItsCommonNameAndRecentres() {
+    TradeSmartStream stream = started(sensexBroker());
+    LiveOptionChain chain =
+        stream.optionChain(Exchange.BFO, " sensex ", options().strike(84000).count(1).build());
+    assertThat(chain.symbol()).isEqualTo("sensex");
+    assertThat(plain(chain.strikes())).isEqualTo(List.of("84000", "84100"));
+
+    chain.recenter(83900);
+
+    assertThat(chain.rows())
+        .extracting(ChainRow::token)
+        .containsExactly("70000", "70001", "70002", "70003");
+    assertThat(chain.snapshot().tradingsymbol()).isEqualTo("sensex");
+    chain.close();
+  }
+
+  @Test
+  void asyncBfoChainOpensByItsCommonNameAndRecentres() throws Exception {
+    AsyncTradeSmartStream stream = connected(sensexBroker());
+    AsyncLiveOptionChain chain =
+        get(
+            stream.optionChain(
+                Exchange.BFO,
+                " sensex ",
+                AsyncLiveOptionChain.Options.builder().strike(84000).count(1).build()));
+    assertThat(chain.symbol()).isEqualTo("sensex");
+
+    get(chain.recenter(83900));
+
+    assertThat(chain.rows())
+        .extracting(ChainRow::token)
+        .containsExactly("70000", "70001", "70002", "70003");
+    get(chain.close());
+  }
+
   @Test
   void addInstrumentThenRecenterSeesTheNewStrike() {
     OfflineBroker broker = broker();

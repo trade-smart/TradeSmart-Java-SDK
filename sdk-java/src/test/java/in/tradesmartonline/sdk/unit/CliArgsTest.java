@@ -2,6 +2,7 @@ package in.tradesmartonline.sdk.unit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.Version;
 import in.tradesmartonline.sdk.cli.Args;
 import in.tradesmartonline.sdk.cli.BrowserOpener;
@@ -10,7 +11,7 @@ import in.tradesmartonline.sdk.cli.Cli;
 import in.tradesmartonline.sdk.cli.CliIo;
 import in.tradesmartonline.sdk.cli.Login;
 import in.tradesmartonline.sdk.cli.Main;
-import in.tradesmartonline.sdk.impl.auth.EnvResolver;
+import in.tradesmartonline.sdk.impl.auth.Environments;
 import in.tradesmartonline.sdk.impl.auth.Platform;
 import in.tradesmartonline.sdk.support.Poll;
 import java.io.ByteArrayInputStream;
@@ -55,8 +56,27 @@ class CliArgsTest {
   }
 
   @Test
+  void sandboxIsAFlagOfEveryCommand() throws Exception {
+    assertThat(parse("login").sandbox()).isFalse();
+    for (String command : List.of("login", "token-path", "logout")) {
+      assertThat(parse(command, "--sandbox").sandbox()).as(command).isTrue();
+    }
+    assertThat(parse("--sandbox").command()).isEqualTo("login");
+    assertThat(parse("--sandbox").sandbox()).isTrue();
+    assertThat(usage("login", "--sandbox=1")).isEqualTo("--sandbox takes no value");
+    assertThat(parse("logout", "--sandbox", "--forget-keys").forgetKeys()).isTrue();
+  }
+
+  @Test
+  void theHelpTextNamesTheSandbox() {
+    assertThat(Args.helpText())
+        .contains("--sandbox", "TRADESMART_SANDBOX_TOKEN_FILE", "TRADESMART_SANDBOX_CLIENT_ID")
+        .contains("TRADESMART_SANDBOX_SECRET_KEY", "TRADESMART_ENVIRONMENT=sandbox");
+  }
+
+  @Test
   void theLoginHintNamesAllThreeLoginCommands() {
-    assertThat(EnvResolver.LOGIN_HINT)
+    assertThat(Environments.loginHint(ApiEnvironment.PRODUCTION))
         .contains(Cli.PROG + " login", "python -m tradesmart login", "npx tradesmart login");
   }
 

@@ -22,6 +22,11 @@ import java.util.UUID;
  * <p>A dry run unless you pass {@code --place}. The GTT carries a unique tag: after an unknown
  * outcome find it in {@code pendingGtts()} and never place it again.
  *
+ * <p>Try it in the sandbox first (TradeSmart's test environment, not your live account): run {@code
+ * java -jar tradesmart-<version>.jar login --sandbox} once, then run this with {@code
+ * TRADESMART_ENVIRONMENT=sandbox} set in the same shell (see docs/sandbox.md). The first line it
+ * prints names the environment.
+ *
  * <pre>java ... GttTestAccount.java [--place]</pre>
  */
 public class GttTestAccount {
@@ -31,6 +36,9 @@ public class GttTestAccount {
   public static void main(String[] args) {
     boolean place = List.of(args).contains("--place");
     try (TradeSmart client = TradeSmart.fromEnv()) {
+      // Before anything is sent: which account the order goes to.
+      System.out.println(
+          "Environment: " + client.apiEnvironment().wire() + " (REST " + client.config().baseUrl() + ")");
       Quote quote = client.quote(Exchange.NSE, TOKEN);
       if (quote.lastPrice() == null) {
         System.err.println("No last price; try again during market hours");

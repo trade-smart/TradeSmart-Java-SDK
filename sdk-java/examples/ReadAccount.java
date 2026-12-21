@@ -9,8 +9,8 @@ import java.util.List;
 
 /**
  * Reads your account (read-only): profile, funds, positions, holdings, today's orders and trades.
- * Uses the saved login (log in with the Python or JavaScript SDK's login command) or the
- * TRADESMART_CLIENT_ID and TRADESMART_ACCESS_TOKEN variables.
+ * Uses the saved login (log in with {@code java -jar tradesmart-2.3.0.jar login} or any TradeSmart
+ * SDK's login command) or the TRADESMART_CLIENT_ID and TRADESMART_ACCESS_TOKEN variables.
  */
 public class ReadAccount {
   public static void main(String[] args) {

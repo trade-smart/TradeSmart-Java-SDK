@@ -1,8 +1,12 @@
 package in.tradesmartonline.sdk.cli;
 
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.Version;
+import in.tradesmartonline.sdk.errors.ConfigurationException;
 import in.tradesmartonline.sdk.errors.KeyFileException;
+import in.tradesmartonline.sdk.impl.auth.Environments;
 import in.tradesmartonline.sdk.impl.auth.KeyFile;
+import in.tradesmartonline.sdk.impl.auth.TokenFile;
 import in.tradesmartonline.sdk.impl.types.Whitespace;
 import java.io.IOException;
 import java.nio.file.FileSystemException;
@@ -53,15 +57,22 @@ public final class Cli {
       io.err().println("Run `" + PROG + " --help` for the options.");
       return EXIT_USAGE;
     }
+    if (args.command().equals(Args.HELP)) {
+      io.out().println(Args.helpText());
+      return EXIT_OK;
+    }
+    Login.Selection selection; // every command, before anything is read, sent or removed
+    try {
+      selection = environment(io, args);
+    } catch (Login.UsageError e) {
+      io.err().println(e.getMessage());
+      return EXIT_USAGE;
+    }
     try {
       return switch (args.command()) {
-        case Args.HELP -> {
-          io.out().println(Args.helpText());
-          yield EXIT_OK;
-        }
-        case "token-path" -> tokenPath(io, args);
-        case "logout" -> logout(io, args);
-        default -> Login.run(io, args);
+        case "token-path" -> tokenPath(io, args, selection);
+        case "logout" -> logout(io, args, selection);
+        default -> Login.run(io, args, selection);
       };
     } catch (CliIo.Cancelled e) {
       io.err().println("Cancelled.");
@@ -75,9 +86,38 @@ public final class Cli {
     }
   }
 
-  private static int tokenPath(CliIo io, Args args) {
+  /**
+   * The command's environment: {@code --sandbox}, else {@code TRADESMART_ENVIRONMENT}, else
+   * production (§6.8), and how it was chosen. A bad variable, or {@code --sandbox} with {@code
+   * TRADESMART_ENVIRONMENT=production}, is a usage error.
+   */
+  private static Login.Selection environment(CliIo io, Args args) throws Login.UsageError {
+    ApiEnvironment variable;
     try {
-      io.out().println(Login.tokenFile(io, args.tokenFile()));
+      variable = Environments.selectedByVariable(io.env());
+    } catch (ConfigurationException e) {
+      throw new Login.UsageError(String.valueOf(e.getMessage()));
+    }
+    boolean variableSet = variable != null; // set and not blank (blank is unset)
+    if (args.sandbox()) {
+      if (variable == ApiEnvironment.PRODUCTION) {
+        throw new Login.UsageError(
+            "--sandbox conflicts with " + Environments.VARIABLE + "=production; remove one");
+      }
+      return new Login.Selection(ApiEnvironment.SANDBOX, false, variableSet);
+    }
+    return variable != null
+        ? new Login.Selection(variable, true, true)
+        : new Login.Selection(ApiEnvironment.PRODUCTION, false, false);
+  }
+
+  private static int tokenPath(CliIo io, Args args, Login.Selection selection) {
+    String note = selection.variableNote();
+    if (note != null) {
+      io.err().println(note); // stdout stays the bare path
+    }
+    try {
+      io.out().println(Login.tokenFile(io, args.tokenFile(), selection.environment()));
       return EXIT_OK;
     } catch (Login.UsageError e) {
       io.err().println(e.getMessage());
@@ -87,26 +127,39 @@ public final class Cli {
 
   // ---- logout --------------------------------------------------------------------------------
 
-  private static int logout(CliIo io, Args args) {
+  private static int logout(CliIo io, Args args, Login.Selection selection) {
+    ApiEnvironment environment = selection.environment();
+    String note = selection.variableNote();
+    if (note != null) {
+      io.err().println(note);
+    }
     Path path;
     try {
-      path = Login.tokenFile(io, args.tokenFile());
+      path = Login.tokenFile(io, args.tokenFile(), environment);
     } catch (Login.UsageError e) {
       io.err().println(e.getMessage());
       return EXIT_USAGE;
     }
+    // Never remove the other environment's login (§6.8); nothing is removed, keys included.
+    String refusal =
+        TokenFile.refuseLogout(
+            path, environment, Login.pathArg(path, io.platform()), selection.variableSet());
+    if (refusal != null) {
+      io.err().println(refusal);
+      return EXIT_FAILED;
+    }
     int status = removeLogin(io, path);
     if (args.forgetKeys()) {
-      Path keysPath = KeyFile.pathFor(path);
+      Path keysPath = KeyFile.pathFor(path, environment);
       String given = args.clientId();
       String clientId = given == null ? null : Whitespace.strip(given); // blank: refused by Args
-      String problem = clientId == null ? null : Login.otherEnvironmentKeys(keysPath);
+      String problem = clientId == null ? null : Login.otherEnvironmentKeys(keysPath, environment);
       if (problem != null) {
         // Forgetting one id would rewrite that file under this name.
         io.err().println("Cannot forget the keys of " + clientId + ": " + problem);
         return EXIT_FAILED;
       }
-      int forgot = forgetKeys(io, keysPath, clientId, Login.forgetCommand(io, path));
+      int forgot = forgetKeys(io, keysPath, clientId, Login.forgetCommand(io, path, environment));
       status = Math.max(status, forgot);
     }
     return status;
@@ -135,7 +188,7 @@ public final class Cli {
 
   /** Removes the saved keys of {@code clientId}, or the whole file when {@code null}. */
   private static int forgetKeys(
-      CliIo io, Path keysPath, @Nullable String clientId, String forgetCommand) {
+      CliIo io, Path keysPath, @Nullable String clientId, Login.Printed forgetCommand) {
     if (clientId != null) {
       boolean forgotten;
       io.saveLock().lock(); // a rewrite's temp file holds the other keys: Ctrl-C waits for it
@@ -148,9 +201,9 @@ public final class Cli {
                     + clientId
                     + ": "
                     + e.getMessage()
-                    + ". Run `"
-                    + forgetCommand
-                    + "` (without --client-id) to remove the whole file.");
+                    + ". Run "
+                    + Login.backticked(forgetCommand, null, io.platform())
+                    + " (without --client-id) to remove the whole file.");
         return EXIT_FAILED;
       } catch (IOException e) {
         io.err()

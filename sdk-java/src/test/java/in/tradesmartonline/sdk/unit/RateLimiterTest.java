@@ -283,6 +283,23 @@ class RateLimiterTest {
   }
 
   @Test
+  void tpseriesHoldFiveHundredPerMinuteAndRefuseTheNext() {
+    RateLimiter limiter = limiter(ClientConfig.builder().rateLimitMode("raise").build());
+    for (int second = 0; second < 5; second++) {
+      times(100, () -> limiter.acquire("tpseries", "TPSeries"));
+      clock.advance(SECOND);
+    }
+    assertThat(sleeper.sleeps()).isEmpty();
+
+    RateLimitException e =
+        catchThrowableOfType(
+            RateLimitException.class, () -> limiter.acquire("tpseries", "TPSeries"));
+
+    assertThat(e).hasMessage("client-side rate limit for tpseries (500 per minute)");
+    assertThat(e.endpoint()).isEqualTo("TPSeries");
+  }
+
+  @Test
   void quotesHoldOneThousandPerMinute() {
     RateLimiter limiter = limiter(ClientConfig.defaults());
     for (int i = 0; i < 1000; i++) {

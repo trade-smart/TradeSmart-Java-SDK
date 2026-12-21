@@ -29,6 +29,12 @@ public final class ChainWindow {
   /** A recentre happens when the target is at least this many listed strikes from the pivot. */
   private static final int RECENTER_STEPS = 2;
 
+  private static final List<String> MONTHS =
+      List.of("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC");
+
+  /** The month in a weekly contract's trading symbol, January to December. */
+  private static final String WEEKLY_MONTHS = "123456789OND";
+
   private ChainWindow() {}
 
   /**
@@ -132,11 +138,11 @@ public final class ChainWindow {
 
   /**
    * The option contracts of one series: the option rows of {@code exchange} whose {@code Symbol}
-   * equals {@code symbol} (trimmed, any case) and whose {@code Expiry} is {@code expiry}, sorted by
-   * strike, {@code CE} before {@code PE}. {@code expiry == null} takes the nearest listed expiry
-   * whose expiry instant (§10.2, the exchange close in IST) is after {@code now}. Rows with an
-   * unparsable {@code Expiry} or strike, an {@code OptionType} other than CE/PE or a blank {@code
-   * Token} are left out.
+   * equals {@code symbol} (trimmed, any case), or on BFO whose common name does ({@link
+   * #resolveSymbol}), and whose {@code Expiry} is {@code expiry}, sorted by strike, {@code CE}
+   * before {@code PE}. {@code expiry == null} takes the nearest listed expiry whose expiry instant
+   * (§10.2, the exchange close in IST) is after {@code now}. Rows with an unparsable {@code Expiry}
+   * or strike, an {@code OptionType} other than CE/PE or a blank {@code Token} are left out.
    *
    * @param index the script master's index
    * @param exchange the exchange (trimmed, any case)
@@ -145,8 +151,7 @@ public final class ChainWindow {
    * @param now the current instant
    * @return the series
    * @throws IllegalArgumentException when no contract matches; the message names the symbol,
-   *     exchange and expiry and lists up to five option {@code Symbol}s of that exchange starting
-   *     with the same letter
+   *     exchange and expiry and lists up to five similar option {@code Symbol}s of that exchange
    */
   public static Series seriesContracts(
       RowCache.Index index,
@@ -157,7 +162,8 @@ public final class ChainWindow {
     String exch = upper(exchange);
     String sym = upper(symbol);
     List<Dated> series = new ArrayList<>();
-    for (Map<String, String> row : index.optionSeries(sym, exch)) {
+    String filedUnder = resolveSymbol(index, exch, sym);
+    for (Map<String, String> row : index.optionSeries(filedUnder, exch)) {
       Dated dated = rowContract(row, exch);
       if (dated != null) {
         series.add(dated);
@@ -189,6 +195,151 @@ public final class ChainWindow {
     return new Series(chosen, Collections.unmodifiableList(contracts));
   }
 
+  /**
+   * The underlying's common name ({@code SENSEX}) read from a BFO option row, or {@code null}. BFO
+   * files options under a code ({@code Symbol} {@code BSXOPT}); the name is the {@code
+   * TradingSymbol} without its ending, built from the row's own expiry, strike (as filed, or
+   * without the zeros that end its decimals: {@code 84000.00}) and type: {@code 26DEC84000CE}
+   * (monthly) or {@code 26D2483700CE} (weekly: month {@code 1}-{@code 9}, {@code O}, {@code N},
+   * {@code D} and a two-digit day).
+   *
+   * @param row a BFO option row
+   * @return the common name, or {@code null}
+   */
+  public static @Nullable String commonName(Map<String, String> row) {
+    String tradingsymbol = upper(cell(row, "TradingSymbol"));
+    String optionType = upper(cell(row, "OptionType"));
+    String column = OptionContracts.strikeColumn(row);
+    String strike = column == null ? "" : upper(cell(row, column));
+    LocalDate expiry = OptionContracts.parseExpiry(cell(row, "Expiry"));
+    if (expiry == null || optionType.isEmpty() || strike.isEmpty()) {
+      return null;
+    }
+    List<String> strikes =
+        strike.contains(".") ? List.of(strike, withoutTrailingZeros(strike)) : List.of(strike);
+    int month = expiry.getMonthValue() - 1;
+    String monthly = MONTHS.get(month);
+    String weekly = WEEKLY_MONTHS.charAt(month) + twoDigits(expiry.getDayOfMonth());
+    for (String date : List.of(monthly, weekly)) {
+      for (String text : strikes) {
+        String ending = twoDigits(expiry.getYear() % 100) + date + text + optionType;
+        if (tradingsymbol.endsWith(ending)) {
+          String name = tradingsymbol.substring(0, tradingsymbol.length() - ending.length());
+          return name.isEmpty() ? null : name;
+        }
+      }
+    }
+    return null;
+  }
+
+  /** {@code 84000.00} as {@code 84000}, {@code 302.50} as {@code 302.5}; for a decimal text. */
+  private static String withoutTrailingZeros(String text) {
+    int end = text.length();
+    while (end > 0 && text.charAt(end - 1) == '0') {
+      end--;
+    }
+    if (end > 0 && text.charAt(end - 1) == '.') {
+      end--;
+    }
+    return text.substring(0, end);
+  }
+
+  private static String twoDigits(int value) {
+    return value < 10 ? "0" + value : Integer.toString(value);
+  }
+
+  /** A BFO option {@code Symbol} and the common name of its first row that has one. */
+  private record Named(String code, @Nullable String name) {
+
+    String label() {
+      return name == null ? code : name + " (" + code + ")";
+    }
+
+    int shared(String symbol) {
+      return Math.max(sharedPrefix(symbol, code), name == null ? 0 : sharedPrefix(symbol, name));
+    }
+  }
+
+  private static List<Named> bfoSymbols(RowCache.Index index) {
+    List<Named> out = new ArrayList<>();
+    for (Map.Entry<RowCache.FutureKey, List<Map<String, String>>> entry :
+        index.optionSeries().entrySet()) {
+      if (!entry.getKey().exchange().equals("BFO")) {
+        continue;
+      }
+      String name = null;
+      for (Map<String, String> row : entry.getValue()) {
+        name = commonName(row);
+        if (name != null) {
+          break;
+        }
+      }
+      out.add(new Named(entry.getKey().symbol(), name));
+    }
+    return out;
+  }
+
+  /** How many characters {@code a} and {@code b} share at their beginning. */
+  private static int sharedPrefix(String a, String b) {
+    int n = 0;
+    while (n < a.length() && n < b.length() && a.charAt(n) == b.charAt(n)) {
+      n++;
+    }
+    return n;
+  }
+
+  /**
+   * The option {@code Symbol} filed on {@code exchange} for {@code symbol} (both trimmed, upper
+   * case): {@code symbol} itself when option rows are filed under it, when {@code exchange} is not
+   * BFO or when nothing matches; on BFO else the one {@code Symbol} whose common name it is.
+   *
+   * @throws IllegalArgumentException for a name shared by several, listing them
+   */
+  private static String resolveSymbol(RowCache.Index index, String exchange, String symbol) {
+    if (!exchange.equals("BFO") || !index.optionSeries(symbol, exchange).isEmpty()) {
+      return symbol;
+    }
+    List<String> codes =
+        bfoSymbols(index).stream()
+            .filter(s -> symbol.equals(s.name()))
+            .map(Named::code)
+            .sorted()
+            .toList();
+    if (codes.size() > 1) {
+      throw new IllegalArgumentException(
+          "symbol "
+              + quoted(symbol)
+              + " on "
+              + exchange
+              + " is the name of more than one underlying: "
+              + String.join(", ", codes)
+              + "; pass one of these instead");
+    }
+    return codes.isEmpty() ? symbol : codes.get(0);
+  }
+
+  /**
+   * The option {@code Symbol}s a no-match message may list: on BFO, as {@code NAME (CODE)}, those
+   * whose name or code shares a beginning with {@code symbol}, the longest first, then by text;
+   * elsewhere those starting with its first letter, sorted.
+   */
+  private static List<String> similar(RowCache.Index index, String exchange, String symbol) {
+    if (exchange.equals("BFO")) {
+      return bfoSymbols(index).stream()
+          .filter(s -> s.shared(symbol) > 0)
+          .sorted(
+              Comparator.comparingInt((Named s) -> -s.shared(symbol)).thenComparing(Named::label))
+          .map(Named::label)
+          .toList();
+    }
+    return index.optionSeries().keySet().stream()
+        .filter(key -> key.exchange().equals(exchange))
+        .map(RowCache.FutureKey::symbol)
+        .filter(name -> !symbol.isEmpty() && name.startsWith(symbol.substring(0, 1)))
+        .sorted()
+        .toList();
+  }
+
   private static @Nullable Dated rowContract(Map<String, String> row, String exchange) {
     LocalDate expiry = OptionContracts.parseExpiry(cell(row, "Expiry"));
     String optionType = upper(cell(row, "OptionType"));
@@ -210,14 +361,7 @@ public final class ChainWindow {
   private static String noMatchMessage(
       RowCache.Index index, String exchange, String symbol, String expiry) {
     String first = symbol.isEmpty() ? "" : symbol.substring(0, 1);
-    TreeSet<String> similar = new TreeSet<>();
-    for (RowCache.FutureKey key : index.optionSeries().keySet()) {
-      if (key.exchange().equals(exchange) && !first.isEmpty() && key.symbol().startsWith(first)) {
-        similar.add(key.symbol());
-      }
-    }
-    List<String> listed =
-        new ArrayList<>(similar).subList(0, Math.min(SIMILAR_LIMIT, similar.size()));
+    List<String> listed = similar(index, exchange, symbol).stream().limit(SIMILAR_LIMIT).toList();
     StringBuilder message =
         new StringBuilder("no option contracts for symbol ")
             .append(quoted(symbol))
@@ -239,10 +383,6 @@ public final class ChainWindow {
           .append(quoted(first))
           .append(": ")
           .append(String.join(", ", listed));
-    }
-    // F28: BFO files the SENSEX options under a Symbol that does not share their first letter.
-    if (exchange.equals("BFO") && !symbol.equals("BSXOPT")) {
-      message.append("; on BFO the SENSEX options are filed under Symbol BSXOPT");
     }
     return message.toString();
   }

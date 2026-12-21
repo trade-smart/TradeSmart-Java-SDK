@@ -134,13 +134,16 @@ public final class TradeSmart implements AutoCloseable {
             wiring);
   }
 
-  private TradeSmart(ClientCore core) {
+  /** A client around {@code core} ({@code fromEnv}, and tests with their own wiring). */
+  TradeSmart(ClientCore core) {
     this.core = core;
   }
 
   /**
    * A client from the {@code TRADESMART_*} environment variables or the saved login, with the
-   * default configuration (sdk-behaviour.md §6.4).
+   * default configuration (sdk-behaviour.md §6.4). The environment is {@code
+   * TRADESMART_ENVIRONMENT}, else production; in the sandbox the {@code TRADESMART_SANDBOX_*}
+   * variables and {@code sandbox-token.json} are read instead.
    *
    * @return the client
    * @throws ConfigurationException without a client id, or without a usable token and without
@@ -156,7 +159,9 @@ public final class TradeSmart implements AutoCloseable {
    * login (sdk-behaviour.md §6.4). With an App Key but no usable token the client is built, and its
    * first authenticated call names the reason.
    *
-   * @param config the configuration
+   * @param config the configuration; an unset {@code apiEnvironment} takes {@code
+   *     TRADESMART_ENVIRONMENT} (else production), and the sandbox reads its own variables and
+   *     saved login
    * @return the client
    * @throws ConfigurationException without a client id, or without a usable token and without an
    *     App Key
@@ -187,6 +192,16 @@ public final class TradeSmart implements AutoCloseable {
    */
   public ClientConfig config() {
     return core.config();
+  }
+
+  /**
+   * The environment this client talks to (§6.8).
+   *
+   * @return {@link ApiEnvironment#PRODUCTION} or {@link ApiEnvironment#SANDBOX}, never {@code null}
+   * @since 2.3.0
+   */
+  public ApiEnvironment apiEnvironment() {
+    return core.apiEnvironment();
   }
 
   /**
@@ -1351,10 +1366,16 @@ public final class TradeSmart implements AutoCloseable {
     core.close();
   }
 
-  /** {@return {@code TradeSmart(client_id=<id>)}; never a token or key} */
+  /**
+   * {@return {@code TradeSmart(client_id=<id>, environment=<environment>)}; never a token or key}
+   */
   @Override
   public String toString() {
-    return "TradeSmart(client_id=" + core.clientId() + ")";
+    return "TradeSmart(client_id="
+        + core.clientId()
+        + ", environment="
+        + core.apiEnvironment().wire()
+        + ")";
   }
 
   /**

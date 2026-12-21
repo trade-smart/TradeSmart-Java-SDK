@@ -15,7 +15,7 @@
 
   <groupId>in.tradesmartonline</groupId>
   <artifactId>tradesmart</artifactId>
-  <version>2.2.0</version>
+  <version>2.3.0</version>
   <packaging>jar</packaging>
 
   <name>TradeSmart SDK for Java</name>
@@ -655,8 +655,8 @@
          dependencies only, into target/driver-classes (no test resources, no META-INF/services:
          the tests' loopback-only resolver never reaches the driver), and writes the runtime
          dependency jars (absolute paths, ':'-separated) to target/driver.classpath. The live-order
-         harness runs target/classes:target/driver-classes:<those jars>; it refuses a build older
-         than src/ or this file. The compile goal (it compiles against the main classpath, which the
+         harness runs copies of target/classes, target/driver-classes and those jars, stored under a
+         fingerprint of this source (its driver store). The compile goal (it compiles against the main classpath, which the
          testCompile goal would not) warns that it overwrites the project artifact's file with
          target/driver-classes: harmless here, every later plugin of the build reads
          target/classes itself, and the jar plugin sets the artifact's file again at package. -->

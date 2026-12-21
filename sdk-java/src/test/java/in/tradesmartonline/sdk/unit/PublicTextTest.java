@@ -2,6 +2,7 @@ package in.tradesmartonline.sdk.unit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import in.tradesmartonline.sdk.ClientConfig;
 import in.tradesmartonline.sdk.conformance.VectorFiles;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -23,6 +24,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -51,6 +54,33 @@ class PublicTextTest {
       List.of("inter" + "nal/", "inter" + "nal\\", "." + "superpowers");
   private static final Pattern PRIVATE_HOST =
       Pattern.compile("kam" + "bala" + "-u" + "at", Pattern.CASE_INSENSITIVE);
+
+  /**
+   * The one exception (the sandbox switch): the three exact addresses of {@link
+   * ClientConfig#SANDBOX_BASE_URL}, {@link ClientConfig#SANDBOX_WS_URL} and {@link
+   * ClientConfig#SANDBOX_AUTHORIZE_URL}, letter case ignored, with no letter, digit, {@code +},
+   * {@code .} or {@code -} before the scheme. Like the public export's check, a line is clean of
+   * the host when every match lies inside one of them and each is followed by at most one {@code /}
+   * and an allowed ending ({@link #endsTheUrl}); anything else (another path, a bare host, the host
+   * beside an allowed URL) stays refused. The host is never written here: it is read from the
+   * constants.
+   */
+  private static final Pattern SANDBOX_URL =
+      Pattern.compile(
+          "(?<![A-Za-z0-9+.\\-])(?:"
+              + Stream.of(
+                      ClientConfig.SANDBOX_BASE_URL,
+                      ClientConfig.SANDBOX_WS_URL,
+                      ClientConfig.SANDBOX_AUTHORIZE_URL)
+                  .map(
+                      url ->
+                          Pattern.quote(
+                              url.endsWith("/") ? url.substring(0, url.length() - 1) : url))
+                  .collect(Collectors.joining("|"))
+              + ")/?",
+          Pattern.CASE_INSENSITIVE);
+
+  private static final String URL_MARKS = ".,;:!)]'";
 
   /** An internal review-ruling id, which the public export refuses (its PROCESS_ID_RE). */
   private static final Pattern PROCESS_ID =
@@ -201,6 +231,95 @@ class PublicTextTest {
     assertThat(clean).isEmpty();
   }
 
+  /** The three sandbox addresses are the only allowed use of the private host (the switch). */
+  @Test
+  void theSandboxAddressesAreTheOnlyAllowedUseOfThePrivateHost() {
+    String base = ClientConfig.SANDBOX_BASE_URL;
+    String ws = ClientConfig.SANDBOX_WS_URL;
+    String authorize = ClientConfig.SANDBOX_AUTHORIZE_URL;
+    String host = java.net.URI.create(base).getHost();
+    String wsPlain = ws.substring(0, ws.length() - 1);
+    List<String> allowed =
+        List.of(
+            base,
+            base + "/",
+            ws,
+            wsPlain,
+            authorize,
+            base.toUpperCase(java.util.Locale.ROOT),
+            "see " + base + " now",
+            base + "\t",
+            "`" + base + "`",
+            "<" + base + ">",
+            base + ":",
+            base + ".",
+            base + ").",
+            base + ",",
+            base + ";",
+            base + "!",
+            "[" + base + "]",
+            "\"" + base + "\"",
+            "'" + base + "'",
+            "'" + base + "';",
+            "\\\"" + base + "\\\";",
+            "(\"" + base + "\")",
+            "'" + base + "'\"",
+            "  public static final String X = \"" + base + "\";",
+            base + " and " + ws,
+            base + "\r",
+            base + ".\f",
+            base + "\u000B and more");
+    for (String line : allowed) {
+      assertThat(namesPrivateHost(line)).as(line).isFalse();
+    }
+    List<String> refused =
+        List.of(
+            host,
+            "see " + host,
+            "https://" + host + "/",
+            "https://" + host + "/NorenWClientAPIV2/PlaceOrder",
+            base + "/PlaceOrder",
+            base + "Other",
+            base + "//",
+            base + "?x=1",
+            base + "#f",
+            base + "@x",
+            ws + "extra",
+            ws + "*",
+            authorize + "'x",
+            "http://" + host + "/NorenWClientAPIV2",
+            "https://" + host + ":8443/NorenWClientAPIV2",
+            "https://x." + host + "/NorenWClientAPIV2",
+            base + "\\",
+            base + ";Other",
+            base + "$x",
+            base + "(x)",
+            base + "..x",
+            "'" + base + "'x",
+            "'" + base + "'/PlaceOrder",
+            "'" + base + "'.x",
+            "\"" + base + "\".to_string()",
+            base + "\\\"x",
+            base + " " + host,
+            "x" + base,
+            "-" + base,
+            "+" + base,
+            "." + base,
+            // Only ASCII case and white space count: a look-alike letter or space is no ending.
+            "http\u017F" + base.substring(5),
+            base + "\u00A0",
+            base + "\u3000",
+            base + "\u0085",
+            base + "\u2028",
+            base + "\u001C");
+    for (String line : refused) {
+      assertThat(namesPrivateHost(line)).as(line).isTrue();
+    }
+    List<String> problems = new ArrayList<>();
+    checkText(host, "file name", host, problems, Set.of(), false);
+    assertThat(problems).as("a file name never is allowed").hasSize(1);
+  }
+
   /** A base image pinned by digest in the Dockerfile is a public reference; nothing else is. */
   @Test
   void aDockerfileBaseImageDigestIsNotASecret() {
@@ -300,6 +419,41 @@ class PublicTextTest {
     assertThat(planLabelAcrossLines(" * a connect-phase\n * failure proves nothing")).isFalse();
   }
 
+  /**
+   * Whether {@code tail} (the text after a sandbox URL and its optional {@code /}) is an allowed
+   * ending: any run of marks ({@code . , ; : ! ) ] '}, {@code "} and {@code \\"}) followed by a
+   * stop (the end of the text, ASCII white space, a backtick, {@code <} or {@code >}).
+   */
+  static boolean endsTheUrl(String tail) {
+    int i = 0;
+    while (i < tail.length()) {
+      char c = tail.charAt(i);
+      if (URL_MARKS.indexOf(c) >= 0 || c == '"') {
+        i++;
+      } else if (c == '\\' && i + 1 < tail.length() && tail.charAt(i + 1) == '"') {
+        i += 2;
+      } else {
+        return " \t\r\n\f\u000B`<>".indexOf(c) >= 0;
+      }
+    }
+    return true;
+  }
+
+  /** Whether {@code text} names the private host anywhere but inside one of the sandbox URLs. */
+  static boolean namesPrivateHost(String text) {
+    Matcher match = SANDBOX_URL.matcher(text);
+    StringBuilder rest = new StringBuilder();
+    int last = 0;
+    while (match.find()) {
+      if (endsTheUrl(text.substring(match.end()))) {
+        rest.append(text, last, match.start()).append(' ');
+        last = match.end();
+      }
+    }
+    rest.append(text, last, text.length());
+    return PRIVATE_HOST.matcher(rest).find();
+  }
+
   private static void checkText(
       String rel,
       String where,
@@ -316,7 +470,7 @@ class PublicTextTest {
         problems.add(rel + " " + where + ": names a private path");
       }
     }
-    if (PRIVATE_HOST.matcher(text).find()) {
+    if (namesPrivateHost(text)) {
       problems.add(rel + " " + where + ": names a non-production host");
     }
     if (PROCESS_ID.matcher(text).find()) {

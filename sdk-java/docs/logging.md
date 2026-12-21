@@ -45,6 +45,8 @@ cover them all.
 | --- | --- | --- |
 | DEBUG | `tradesmart.transport` | One line per REST call (endpoint, HTTP status, time); request payloads only with `logPayloads(true)`, redacted |
 | DEBUG | `tradesmart` | The acknowledged GTT or OCO alert id differs from the one sent |
+| INFO | `tradesmart` | One line when a sandbox client or stream is built: `sandbox environment: REST host <host>`. Nothing in production |
+| WARN | `tradesmart` | A production client or stream with an address on the sandbox host: `environment 'production' uses the sandbox host in <field>; …` (one line per field; see [The sandbox](sandbox.md#go-live)) |
 | INFO | `tradesmart.orders` | One line per order call: `PlaceOrder accepted order_id=26110700000001 in 42 ms` (`accepted`, `rejected`, `unknown`, `not_sent`; see [Orders](orders.md#order-logging)). Invalid parameters log no line |
 | WARN | `tradesmart.orders` | Every unknown outcome (`<Endpoint>: order status unknown; check orders() before acting`; a GTT or OCO write names `pending_gtts()`); an interrupt or cancelled future after the request was handed over (`<Endpoint>: outcome unknown - check orders()`; a GTT or OCO write: `check pending_gtts()`) |
 | INFO | `tradesmart` | A save restricted the SDK's own existing token folder to its owner: group and others could access it ([Security](security.md#token-and-keys-files)) |

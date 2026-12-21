@@ -1,6 +1,7 @@
 package in.tradesmartonline.sdk.stream;
 
 import in.tradesmartonline.sdk.AccessToken;
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.AsyncTradeSmart;
 import in.tradesmartonline.sdk.ClientConfig;
 import in.tradesmartonline.sdk.TradeSmart;
@@ -8,6 +9,7 @@ import in.tradesmartonline.sdk.analytics.ChainRow;
 import in.tradesmartonline.sdk.enums.Exchange;
 import in.tradesmartonline.sdk.errors.RequestTimeoutException;
 import in.tradesmartonline.sdk.errors.TradeSmartException;
+import in.tradesmartonline.sdk.impl.auth.Environments;
 import in.tradesmartonline.sdk.impl.auth.Platform;
 import in.tradesmartonline.sdk.impl.call.ClientCores;
 import in.tradesmartonline.sdk.impl.call.Scheduler;
@@ -247,18 +249,22 @@ public final class TradeSmartStream implements AutoCloseable {
       @Nullable Object owner) {
     this.owner = owner;
     this.clientId = credentials.clientId();
-    this.config = Objects.requireNonNull(config, "config");
+    this.config = Environments.resolve(Objects.requireNonNull(config, "config"), false);
     this.listener = Objects.requireNonNull(listener, "listener");
     this.log = seams.log();
     this.seams = seams;
-    this.backlog = new Backlog<>(config.streamBacklogLimit(), log);
+    this.backlog = new Backlog<>(this.config.streamBacklogLimit(), log);
     this.dispatcher = new Dispatcher<>(backlog, new Callbacks(), log);
-    this.engine = new StreamEngine(credentials, config, this::onEvent, seams);
+    this.engine = new StreamEngine(credentials, this.config, this::onEvent, seams);
+    Environments.announce(this.config, seams.rootLog());
   }
 
   /**
    * A stream from the {@code TRADESMART_*} variables or the saved login (sdk-behaviour.md §6.4),
    * with the default configuration. {@code TRADESMART_APP_KEY} is ignored: a stream cannot log in.
+   * The environment is {@code TRADESMART_ENVIRONMENT}, else production; in the sandbox the {@code
+   * TRADESMART_SANDBOX_*} variables and {@code sandbox-token.json} are read instead. It never
+   * follows a client: for a stream in a client's environment use {@link #fromClient}.
    *
    * @param listener the callbacks
    * @return the stream
@@ -274,13 +280,25 @@ public final class TradeSmartStream implements AutoCloseable {
    * As {@link #fromEnv(StreamListener)}, with a configuration (whose {@code environment()} is
    * read).
    *
-   * @param config the configuration
+   * @param config the configuration; an unset {@code apiEnvironment} takes {@code
+   *     TRADESMART_ENVIRONMENT} (else production), and the sandbox reads its own variables and
+   *     saved login
    * @param listener the callbacks
    * @return the stream
    */
   public static TradeSmartStream fromEnv(ClientConfig config, StreamListener listener) {
+    return fromEnv(config, listener, StreamEngine.Seams.defaults());
+  }
+
+  /** {@link #fromEnv(ClientConfig, StreamListener)} with the given seams (tests). */
+  static TradeSmartStream fromEnv(
+      ClientConfig config, StreamListener listener, StreamEngine.Seams seams) {
+    ClientConfig resolved = Environments.resolve(config, true);
     return new TradeSmartStream(
-        StreamEngine.Credentials.fromEnv(config), config, listener, StreamEngine.Seams.defaults());
+        StreamEngine.Credentials.fromEnv(resolved, Environments.source(config)),
+        resolved,
+        listener,
+        seams);
   }
 
   /**
@@ -317,6 +335,26 @@ public final class TradeSmartStream implements AutoCloseable {
   }
 
   // --- state -------------------------------------------------------------------------------------
+
+  /**
+   * The environment this stream talks to (§6.8).
+   *
+   * @return {@link ApiEnvironment#PRODUCTION} or {@link ApiEnvironment#SANDBOX}, never {@code null}
+   * @since 2.3.0
+   */
+  public ApiEnvironment apiEnvironment() {
+    return Environments.effective(config);
+  }
+
+  /** The resolved configuration (tests). */
+  ClientConfig config() {
+    return config;
+  }
+
+  /** The engine, for the tests. */
+  StreamEngine engine() {
+    return engine;
+  }
 
   /** {@return the connection state (sdk-behaviour.md §9.6)} */
   public StreamState state() {
@@ -356,7 +394,13 @@ public final class TradeSmartStream implements AutoCloseable {
 
   @Override
   public String toString() {
-    return "TradeSmartStream(client_id=" + clientId + ", state=" + engine.state() + ")";
+    return "TradeSmartStream(client_id="
+        + clientId
+        + ", environment="
+        + Environments.effective(config).wire()
+        + ", state="
+        + engine.state()
+        + ")";
   }
 
   // --- lifecycle ---------------------------------------------------------------------------------
@@ -626,8 +670,8 @@ public final class TradeSmartStream implements AutoCloseable {
    * unless someone already holds it with a known price, which then makes the first window first).
    *
    * @param exchange {@code NFO}, {@code BFO}, {@code MCX}, {@code CDS} or {@code BCD}
-   * @param symbol the script master's {@code Symbol} ({@code NIFTY}; the SENSEX options on BFO are
-   *     {@code BSXOPT}), compared trimmed and ignoring case
+   * @param symbol the script master's {@code Symbol} ({@code NIFTY}); on BFO the common name,
+   *     {@code SENSEX}, or the code in the file, {@code BSXOPT}; compared trimmed and ignoring case
    * @param options the expiry, strike, count, underlying, automatic recentre and {@code onUpdate}
    * @return the chain
    * @throws IllegalArgumentException for an argument the contract refuses (checked before anything

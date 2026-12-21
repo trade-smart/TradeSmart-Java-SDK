@@ -67,6 +67,7 @@ final class Connection implements WebSocket.Listener {
   private CompletableFuture<?> tail = CompletableFuture.completedFuture(null); // under sendLock
   private volatile boolean closing; // a graceful close started; written under sendLock
   private volatile boolean closedByPeer;
+  private volatile boolean closedNormally;
   private volatile boolean oversized;
   private volatile @Nullable WebSocket socket;
   private final LongSupplier ticker;
@@ -140,6 +141,11 @@ final class Connection implements WebSocket.Listener {
    */
   boolean closedByPeer() {
     return closedByPeer;
+  }
+
+  /** Whether the close frame of {@link #closedByPeer()} had the code 1000, a normal close. */
+  boolean closedNormally() {
+    return closedNormally;
   }
 
   /**
@@ -345,6 +351,7 @@ final class Connection implements WebSocket.Listener {
   public @Nullable CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
     log.debug("WebSocket closed by the server (status {})", statusCode);
     if (!closing) {
+      closedNormally = statusCode == WebSocket.NORMAL_CLOSURE;
       closedByPeer = true; // not the answer to our own close
     }
     lose();

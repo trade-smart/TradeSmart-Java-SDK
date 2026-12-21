@@ -26,7 +26,7 @@ import org.jspecify.annotations.Nullable;
  *       60 s</td></tr>
  *   <tr><td>{@code quotes}</td><td>{@code GetQuotes}, {@code GetQuotesMultiple}</td>
  *       <td>100 / 1 s and 1000 / 60 s</td></tr>
- *   <tr><td>{@code tpseries}</td><td>{@code TPSeries}</td><td>100 / 1 s and 1000 / 60 s</td></tr>
+ *   <tr><td>{@code tpseries}</td><td>{@code TPSeries}</td><td>100 / 1 s and 500 / 60 s</td></tr>
  *   <tr><td>{@code option_chain}</td><td>{@code GetOptionChain}</td><td>5 / 1 s and 60 / 60 s
  *       (fixed, not a setting)</td></tr>
  * </table>
@@ -69,6 +69,7 @@ public final class RateLimiter {
     this.clock = clock;
     this.sleeper = sleeper;
     List<Window> quotes = List.of(new Window(100, SECOND), new Window(1000, MINUTE));
+    List<Window> tpseries = List.of(new Window(100, SECOND), new Window(500, MINUTE));
     this.groups =
         Map.of(
             ORDERS,
@@ -80,7 +81,7 @@ public final class RateLimiter {
             "quotes",
             new Group("quotes", quotes),
             "tpseries",
-            new Group("tpseries", quotes),
+            new Group("tpseries", tpseries),
             "option_chain",
             new Group("option_chain", List.of(new Window(5, SECOND), new Window(60, MINUTE))));
   }

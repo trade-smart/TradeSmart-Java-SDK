@@ -127,6 +127,19 @@ while (messages.hasNext()) {
   `Map<String, String>` (wire key to exact wire text), or `null` when the instrument has not been
   seen. `state()`, `reconnectCount()` and `heartbeatAcks()` report the stream's health.
 
+**Use one stream per login.** TradeSmart keeps only the newest stream connection of a login: when a
+second one opens, in the same program or in another, the server closes the first. Both streams then
+reconnect and close each other again and again, and each misses updates meanwhile. Run one stream and
+share its data. The 1,000 subscriptions are therefore in practice the limit of the whole login. The
+sign is this WARN of the logger `tradesmart.stream`, repeated:
+
+```text
+WebSocket connection closed by the server (code 1000); reconnecting. If this repeats, another stream is probably using this login: TradeSmart keeps only the newest stream connection of a login
+```
+
+No log line appears until you set up logging ([Logging](logging.md)); without it, the sign is a reconnect
+count (`reconnectCount()`) that keeps rising.
+
 ## Live option chains
 
 `stream.optionChain(exchange, symbol, options)` watches one option series on the stream's own
@@ -190,8 +203,8 @@ stream.close().join();
 sets `expiry`, `strike`, `count`, `underlying`, `autoRecenter` and `onUpdate`:
 
 - **Series.** `exchange` is one with options in the script master (`NFO`, `BFO`, `MCX`, `CDS`,
-  `BCD`); `symbol` is the script master's `Symbol` as filed (`NIFTY`, `BANKNIFTY`; on BFO the SENSEX
-  options are `BSXOPT`), compared trimmed and ignoring case. `expiry` is a `LocalDate`; `null` (the
+  `BCD`); `symbol` is the script master's `Symbol` as filed (`NIFTY`, `BANKNIFTY`; on BFO the common
+  name, `SENSEX`, or the code in the file, `BSXOPT`), compared trimmed and ignoring case. `expiry` is a `LocalDate`; `null` (the
   default) takes the nearest expiry not yet past its close. `underlying` is one key, `"NSE|26000"`
   or a `ScripKey`, held for the chain's whole life.
 - **Checks.** An exchange without options (not `NFO`, `BFO`, `MCX`, `CDS` or `BCD`), a blank

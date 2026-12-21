@@ -138,7 +138,9 @@ public final class AsyncTradeSmart implements AutoCloseable {
 
   /**
    * A client from the environment or the saved login, with the default configuration
-   * (sdk-behaviour.md §6.4).
+   * (sdk-behaviour.md §6.4). The environment is {@code TRADESMART_ENVIRONMENT}, else production; in
+   * the sandbox the {@code TRADESMART_SANDBOX_*} variables and {@code sandbox-token.json} are read
+   * instead.
    *
    * @return the client
    * @throws ConfigurationException without a client id, or without a usable token and without an
@@ -153,7 +155,9 @@ public final class AsyncTradeSmart implements AutoCloseable {
    * A client from the environment (read through {@link ClientConfig#environment()}) or the saved
    * login (sdk-behaviour.md §6.4).
    *
-   * @param config the configuration
+   * @param config the configuration; an unset {@code apiEnvironment} takes {@code
+   *     TRADESMART_ENVIRONMENT} (else production), and the sandbox reads its own variables and
+   *     saved login
    * @return the client
    * @throws ConfigurationException without a client id, or without a usable token and without an
    *     App Key
@@ -184,6 +188,16 @@ public final class AsyncTradeSmart implements AutoCloseable {
    */
   public ClientConfig config() {
     return core.config();
+  }
+
+  /**
+   * The environment this client talks to (§6.8).
+   *
+   * @return {@link ApiEnvironment#PRODUCTION} or {@link ApiEnvironment#SANDBOX}, never {@code null}
+   * @since 2.3.0
+   */
+  public ApiEnvironment apiEnvironment() {
+    return core.apiEnvironment();
   }
 
   /**
@@ -239,7 +253,7 @@ public final class AsyncTradeSmart implements AutoCloseable {
     } catch (RuntimeException e) {
       return core.failed(e);
     }
-    return core.engine().callAsync(spec, ClientCore::sessionError);
+    return core.engine().callAsync(spec, core::sessionFailure);
   }
 
   /**
@@ -1355,9 +1369,16 @@ public final class AsyncTradeSmart implements AutoCloseable {
     core.close();
   }
 
-  /** {@return {@code AsyncTradeSmart(client_id=<id>)}; never a token or key} */
+  /**
+   * {@return {@code AsyncTradeSmart(client_id=<id>, environment=<environment>)}; never a token or
+   * key}
+   */
   @Override
   public String toString() {
-    return "AsyncTradeSmart(client_id=" + core.clientId() + ")";
+    return "AsyncTradeSmart(client_id="
+        + core.clientId()
+        + ", environment="
+        + core.apiEnvironment().wire()
+        + ")";
   }
 }

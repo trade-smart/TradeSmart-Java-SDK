@@ -1,10 +1,13 @@
 package in.tradesmartonline.sdk.cli;
 
 import in.tradesmartonline.sdk.AccessToken;
+import in.tradesmartonline.sdk.ApiEnvironment;
+import in.tradesmartonline.sdk.ClientConfig;
 import in.tradesmartonline.sdk.errors.ConfigurationException;
 import in.tradesmartonline.sdk.errors.KeyFileException;
 import in.tradesmartonline.sdk.errors.TradeSmartException;
 import in.tradesmartonline.sdk.impl.SignupLink;
+import in.tradesmartonline.sdk.impl.auth.Environments;
 import in.tradesmartonline.sdk.impl.auth.Expiry;
 import in.tradesmartonline.sdk.impl.auth.KeyFile;
 import in.tradesmartonline.sdk.impl.auth.Platform;
@@ -35,6 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CancellationException;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -45,8 +49,22 @@ import org.jspecify.annotations.Nullable;
 public final class Login {
 
   private static final String ENV_VAR = TokenFile.ENV_VAR;
-  private static final String APP_KEY_ENV = "TRADESMART_APP_KEY";
-  private static final String SECRET_KEY_ENV = "TRADESMART_SECRET_KEY";
+
+  /** The first line of a sandbox login (§6.6, pinned in every SDK). */
+  static final String SANDBOX_FIRST_LINE =
+      "SANDBOX: logging in to the TradeSmart sandbox (UAT), not your live account.";
+
+  /** Replaces the account-opening line at a first sandbox login (§6.6, pinned in every SDK). */
+  static final String SANDBOX_ACCESS_HINT =
+      "No sandbox access yet? Email support@tradesmartonline.in or call 022 6120 8000.";
+
+  /** What makes {@code fromEnv()} use the sandbox login (the saved line of a sandbox login). */
+  private static final String SANDBOX_FROM_ENV_WHEN =
+      "when the config sets environment sandbox or " + Environments.VARIABLE + "=sandbox";
+
+  /** After a printed command whose quoting works only in PowerShell (§6.8). */
+  static final String POWERSHELL_ONLY = " (PowerShell)";
+
   private static final DateTimeFormatter EXPIRY = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm");
 
   /** PowerShell also treats the typographic quotes as quote characters. */
@@ -62,6 +80,37 @@ public final class Login {
 
     UsageError(String message) {
       super(message);
+    }
+  }
+
+  /**
+   * The command's environment and how it was chosen (§6.8).
+   *
+   * @param environment the environment
+   * @param byVariable {@code TRADESMART_ENVIRONMENT} decided it (no {@code --sandbox})
+   * @param variableSet {@code TRADESMART_ENVIRONMENT} is set (not blank), with or without {@code
+   *     --sandbox}
+   */
+  record Selection(ApiEnvironment environment, boolean byVariable, boolean variableSet) {
+    /** The note saying the variable chose the sandbox; {@code null} otherwise. */
+    @Nullable String variableNote() {
+      return environment == ApiEnvironment.SANDBOX && byVariable
+          ? Environments.VARIABLE_NOTE
+          : null;
+    }
+  }
+
+  /**
+   * A command to print, and whether an argument in it is quoted for PowerShell only (Windows, a
+   * path holding {@code $}, a backtick, {@code %} or a quote).
+   *
+   * @param text the command
+   * @param powershellOnly whether its quoting works only in PowerShell
+   */
+  record Printed(String text, boolean powershellOnly) {
+    @Override
+    public String toString() {
+      return text;
     }
   }
 
@@ -99,17 +148,36 @@ public final class Login {
    * @return the exit code
    * @throws CliIo.Cancelled when the user interrupted
    */
-  static int run(CliIo io, Args args) {
+  static int run(CliIo io, Args args, Selection selection) {
+    ApiEnvironment environment = selection.environment();
+    Environments.Variables names = Environments.variables(environment);
+    String login = Environments.loginCommand(environment);
+    boolean sandbox = environment == ApiEnvironment.SANDBOX;
+    if (sandbox) {
+      io.out().println(SANDBOX_FIRST_LINE);
+      String note = selection.variableNote();
+      if (note != null) {
+        io.out().println(note);
+      }
+    }
     Path path;
     try {
-      path = tokenFile(io, args.tokenFile());
+      path = tokenFile(io, args.tokenFile(), environment);
     } catch (UsageError e) {
       io.err().println(e.getMessage());
       return Cli.EXIT_USAGE;
     }
-    Path keysPath = KeyFile.pathFor(path);
-    String forget = forgetCommand(io, path);
-    String problem = otherEnvironmentKeys(keysPath);
+    // Never replace the other environment's login (§6.8): checked before any prompt or request.
+    String refusal =
+        TokenFile.refuseSave(
+            path, environment, pathArg(path, io.platform()), selection.variableSet());
+    if (refusal != null) {
+      io.err().println(refusal);
+      return Cli.EXIT_USAGE;
+    }
+    Path keysPath = KeyFile.pathFor(path, environment);
+    Printed forget = forgetCommand(io, path, environment);
+    String problem = otherEnvironmentKeys(keysPath, environment);
     if (problem != null) {
       io.err().println("Cannot use the saved keys: " + problem);
       return Cli.EXIT_USAGE;
@@ -119,8 +187,8 @@ public final class Login {
     String clientId;
     Keys keys;
     try {
-      clientId = clientId(io, args.clientId(), firstLogin);
-      keys = resolveKeys(io, clientId, keysPath, args.appKey(), forget);
+      clientId = clientId(io, args.clientId(), firstLogin, environment);
+      keys = resolveKeys(io, clientId, keysPath, args.appKey(), forget, environment);
     } catch (UsageError e) {
       io.err().println(e.getMessage());
       return Cli.EXIT_USAGE;
@@ -143,12 +211,15 @@ public final class Login {
             w.rootLog(),
             w.instrumentsLog(),
             w.timer());
+    ClientConfig base = io.config() != null ? io.config() : ClientConfig.defaults();
+    // The sandbox's login page and REST host.
+    ClientConfig config = base.toBuilder().apiEnvironment(environment).build();
     try (ClientCore client =
         new ClientCore(
-            clientId, null, keys.appKey(), keys.secretKey(), io.config(), null, false, wiring)) {
-      String code = receiveCode(io, URI.create(client.loginUrl()), args);
+            clientId, null, keys.appKey(), keys.secretKey(), config, null, false, wiring)) {
+      String code = receiveCode(io, URI.create(client.loginUrl()), args, login);
       if (code == null) {
-        io.err().println("No authorisation code received; run `" + Cli.PROG + " login` again.");
+        io.err().println("No authorisation code received; run `" + login + "` again.");
         savedKeysHint(io, keys, clientId, keysPath, forget);
         return Cli.EXIT_FAILED;
       }
@@ -178,7 +249,7 @@ public final class Login {
       }
     }
     clientId = firstNonEmpty(token.userId(), token.accountId(), clientId); // the server's spelling
-    StoredLogin login =
+    StoredLogin stored =
         new StoredLogin(
             clientId,
             token.accessToken(),
@@ -187,7 +258,7 @@ public final class Login {
     // Ctrl-C waits for the write (its temp file holds the token): see Main.CancelHook.
     io.saveLock().lock();
     try {
-      TokenFile.write(path, login);
+      TokenFile.write(path, stored, environment);
     } catch (IOException e) {
       io.err()
           .println(
@@ -196,8 +267,8 @@ public final class Login {
                   + " ("
                   + reason(e)
                   + "). Choose another file with --token-file PATH and run `"
-                  + Cli.PROG
-                  + " login` again (the login code is single-use).");
+                  + login
+                  + "` again (the login code is single-use).");
       return Cli.EXIT_FAILED;
     } finally {
       io.saveLock().unlock();
@@ -205,7 +276,7 @@ public final class Login {
     String user = token.uname() != null && !token.uname().isEmpty() ? token.uname() : clientId;
     io.out()
         .println(
-            "Logged in as "
+            (sandbox ? "Logged in to the SANDBOX as " : "Logged in as ")
                 + ServerText.clean(user, ServerText.VALUE_LIMIT)
                 + " ("
                 + ServerText.clean(
@@ -216,23 +287,27 @@ public final class Login {
             "The token is valid until "
                 + token.expiresAt().atZoneSameInstant(Expiry.IST).format(EXPIRY)
                 + " IST (TradeSmart tokens expire daily at 06:00 IST).");
-    String logout = Cli.PROG + " logout";
+    String logout = sandbox ? Cli.PROG + " logout --sandbox" : Cli.PROG + " logout";
+    // In the sandbox, say what makes fromEnv() use the sandbox login (§6.6).
+    String when = sandbox ? " " + SANDBOX_FROM_ENV_WHEN : "";
     String note = "";
-    if (path.equals(defaultTokenFile(io))) {
-      io.out().println("Saved to " + path + "; TradeSmart.fromEnv() uses it.");
+    if (path.equals(defaultTokenFile(io, environment))) {
+      io.out().println("Saved to " + path + "; TradeSmart.fromEnv() uses it" + when + ".");
     } else {
       io.out()
           .println(
               "Saved to "
                   + path
-                  + ". For TradeSmart.fromEnv() to use this file, set "
-                  + ENV_VAR
+                  + ". For TradeSmart.fromEnv() to use this file"
+                  + when
+                  + ", set "
+                  + names.tokenFile()
                   + " in the environment of your scripts:");
-      for (String line : envHints(path.toString(), io.platform())) {
+      for (String line : envHints(path.toString(), io.platform(), names.tokenFile())) {
         io.out().println("  " + line);
       }
       logout += " --token-file " + commandArg(path.toString(), io.platform());
-      note = powershellOnly(path.toString(), io.platform()) ? " (PowerShell)" : "";
+      note = powershellOnly(path.toString(), io.platform()) ? POWERSHELL_ONLY : "";
     }
     io.out().println("Remove the saved login with `" + logout + "`" + note + ".");
     if (!args.noSaveKeys()) {
@@ -253,7 +328,7 @@ public final class Login {
   }
 
   /** The authorisation code: browser and local callback first, then a pasted code or URL. */
-  private static @Nullable String receiveCode(CliIo io, URI url, Args args) {
+  private static @Nullable String receiveCode(CliIo io, URI url, Args args, String login) {
     int port = args.port();
     String host = args.listenHost();
     if (args.noBrowser()) {
@@ -298,8 +373,8 @@ public final class Login {
                     + port
                     + ", so the redirect after the login would reach it. The browser is not opened."
                     + " Stop that program and run `"
-                    + Cli.PROG
-                    + " login` again, or open the URL below, log in and paste the code from the"
+                    + login
+                    + "` again, or open the URL below, log in and paste the code from the"
                     + " address bar.");
       } else {
         io.err()
@@ -350,8 +425,8 @@ public final class Login {
         io.err()
             .println(
                 "No redirect received in time. If no browser opened, run `"
-                    + Cli.PROG
-                    + " login --no-browser`.");
+                    + login
+                    + " --no-browser`.");
       }
     } finally {
       if (server != null) {
@@ -393,16 +468,24 @@ public final class Login {
     return value == null || value.isEmpty() ? null : value;
   }
 
-  private static String clientId(CliIo io, @Nullable String option, boolean firstLogin)
+  private static String clientId(
+      CliIo io, @Nullable String option, boolean firstLogin, ApiEnvironment environment)
       throws UsageError {
-    String value = option != null ? option : envValue(io, "TRADESMART_CLIENT_ID");
+    String variable = Environments.variables(environment).clientId();
+    String value = option != null ? option : envValue(io, variable);
     if (value == null) {
+      nameIgnoredProductionVariable(io, environment, Environments.Variables::clientId);
       if (firstLogin) {
-        io.out().println("No TradeSmart account yet? Open one at " + SignupLink.url("cli"));
+        // A newcomer may have no account yet; in the sandbox, no access yet.
+        io.out()
+            .println(
+                environment == ApiEnvironment.SANDBOX
+                    ? SANDBOX_ACCESS_HINT
+                    : "No TradeSmart account yet? Open one at " + SignupLink.url("cli"));
       }
-      value = io.prompt("Client id: ", true);
+      value = io.prompt(prompt(environment, "client id"), true);
       if (value == null) {
-        throw new UsageError("No client id given: pass --client-id or set TRADESMART_CLIENT_ID.");
+        throw new UsageError("No client id given: pass --client-id or set " + variable + ".");
       }
     }
     value = Whitespace.strip(value);
@@ -418,15 +501,23 @@ public final class Login {
    * (its content is never shown).
    */
   private static Keys resolveKeys(
-      CliIo io, String clientId, Path keysPath, @Nullable String appKeyOption, String forget)
+      CliIo io,
+      String clientId,
+      Path keysPath,
+      @Nullable String appKeyOption,
+      Printed forget,
+      ApiEnvironment environment)
       throws UsageError {
+    Environments.Variables names = Environments.variables(environment);
+    String appKeyEnv = names.appKey();
+    String secretKeyEnv = names.secretKey();
     String appKey = appKeyOption;
     Source appSource = appKeyOption != null ? Source.TYPED : null;
     if (appKey == null) {
-      appKey = envValue(io, APP_KEY_ENV);
+      appKey = envValue(io, appKeyEnv);
       appSource = appKey != null ? Source.ENVIRONMENT : null;
     }
-    String secretKey = envValue(io, SECRET_KEY_ENV);
+    String secretKey = envValue(io, secretKeyEnv);
     Source secretSource = secretKey != null ? Source.ENVIRONMENT : null;
     if (appKey == null || secretKey == null) {
       SavedKeys saved;
@@ -436,12 +527,12 @@ public final class Login {
         throw new UsageError(
             "Cannot log in with saved keys: "
                 + e.getMessage()
-                + ". Remove that file with `"
-                + forget
-                + "` (it removes every saved key there and the saved login), or set "
-                + APP_KEY_ENV
+                + ". Remove that file with "
+                + backticked(forget, null, io.platform())
+                + " (it removes every saved key there and the saved login), or set "
+                + appKeyEnv
                 + " and "
-                + SECRET_KEY_ENV
+                + secretKeyEnv
                 + ".");
       }
       if (saved != null) {
@@ -456,16 +547,18 @@ public final class Login {
       }
     }
     if (appKey == null) {
-      appKey = io.prompt("App key: ", false);
+      nameIgnoredProductionVariable(io, environment, Environments.Variables::appKey);
+      appKey = io.prompt(prompt(environment, "app key"), false);
       if (appKey == null) {
-        throw new UsageError("No app key given: pass --app-key or set " + APP_KEY_ENV + ".");
+        throw new UsageError("No app key given: pass --app-key or set " + appKeyEnv + ".");
       }
       appSource = Source.TYPED;
     }
     if (secretKey == null) {
-      secretKey = io.prompt("Secret key: ", false);
+      nameIgnoredProductionVariable(io, environment, Environments.Variables::secretKey);
+      secretKey = io.prompt(prompt(environment, "secret key"), false);
       if (secretKey == null) {
-        throw new UsageError("No secret key given: set " + SECRET_KEY_ENV + ".");
+        throw new UsageError("No secret key given: set " + secretKeyEnv + ".");
       }
       secretSource = Source.TYPED;
     }
@@ -478,6 +571,33 @@ public final class Login {
       throw new UsageError("The secret key must not be empty.");
     }
     return new Keys(appKey, secretKey, sourceOf(appSource), sourceOf(secretSource));
+  }
+
+  /** {@code Client id: }, or {@code Sandbox client id: } in the sandbox (§6.6). */
+  private static String prompt(ApiEnvironment environment, String label) {
+    String text = environment == ApiEnvironment.SANDBOX ? "sandbox " + label : label;
+    return Character.toUpperCase(text.charAt(0)) + text.substring(1) + ": ";
+  }
+
+  /**
+   * In a sandbox login, on stderr, right before a value is asked for: its production variable when
+   * that is set (not blank), since the sandbox never reads it (§6.6). Presence only; the value is
+   * never kept or shown.
+   */
+  private static void nameIgnoredProductionVariable(
+      CliIo io, ApiEnvironment environment, Function<Environments.Variables, String> which) {
+    if (environment != ApiEnvironment.SANDBOX) {
+      return;
+    }
+    String ignored = which.apply(Environments.variables(ApiEnvironment.PRODUCTION));
+    String value = io.env().apply(ignored);
+    if (value != null && !Whitespace.isBlank(value)) {
+      io.err()
+          .println(
+              ignored
+                  + " is ignored in the sandbox; set "
+                  + which.apply(Environments.variables(ApiEnvironment.SANDBOX)));
+    }
   }
 
   private static Source sourceOf(@Nullable Source source) {
@@ -500,7 +620,7 @@ public final class Login {
 
   /** After a failed login: the saved keys may be wrong; say how to forget them (no loop). */
   private static void savedKeysHint(
-      CliIo io, Keys keys, String clientId, Path keysPath, String forget) {
+      CliIo io, Keys keys, String clientId, Path keysPath, Printed forget) {
     if (!keys.anySaved()) {
       return;
     }
@@ -511,16 +631,14 @@ public final class Login {
                 + " in "
                 + keysPath
                 + " were used. If they are wrong or were changed on the API Dashboard, forget them"
-                + " with `"
-                + forget
-                + " --client-id "
-                + quotedArg(clientId, io.platform())
-                + "` and log in again.");
+                + " with "
+                + backticked(forget, clientId, io.platform())
+                + " and log in again.");
   }
 
   /** Saves the typed keys (never ones from the environment) after a successful login. */
   private static void rememberKeys(
-      CliIo io, Keys keys, String clientId, Path keysPath, String forget) {
+      CliIo io, Keys keys, String clientId, Path keysPath, Printed forget) {
     String appKey = keys.appKeySource() == Source.TYPED ? keys.appKey() : null;
     String secretKey = keys.secretKeySource() == Source.TYPED ? keys.secretKey() : null;
     if (appKey == null && secretKey == null) {
@@ -564,13 +682,7 @@ public final class Login {
                 + " to "
                 + keysPath
                 + " (readable only by you, not encrypted); the next login uses them.");
-    io.out()
-        .println(
-            "Forget them with `"
-                + forget
-                + " --client-id "
-                + quotedArg(clientId, io.platform())
-                + "`.");
+    io.out().println("Forget them with " + backticked(forget, clientId, io.platform()) + ".");
   }
 
   // ---- paths ---------------------------------------------------------------------------------
@@ -581,15 +693,20 @@ public final class Login {
    *
    * @throws UsageError when the path is not valid or the home folder is unknown
    */
-  static Path tokenFile(CliIo io, @Nullable String option) throws UsageError {
+  static Path tokenFile(CliIo io, @Nullable String option, ApiEnvironment environment)
+      throws UsageError {
+    String variable = Environments.variables(environment).tokenFile();
     try {
       if (option == null || option.isEmpty()) {
-        return TokenFile.resolvePath(io.env(), io.platform(), io.cwd());
+        return TokenFile.resolvePath(io.env(), io.platform(), io.cwd(), environment);
       }
       String text = io.platform() == Platform.WINDOWS ? option.replace('\\', '/') : option;
       io.cwd().getFileSystem().getPath(text); // refuse an invalid path with this option's name
       return TokenFile.resolvePath(
-          name -> name.equals(ENV_VAR) ? option : io.env().apply(name), io.platform(), io.cwd());
+          name -> name.equals(variable) ? option : io.env().apply(name),
+          io.platform(),
+          io.cwd(),
+          environment);
     } catch (InvalidPathException e) {
       throw new UsageError("--token-file is not a valid path; give the token file's path");
     } catch (ConfigurationException e) {
@@ -598,33 +715,67 @@ public final class Login {
   }
 
   /** The file {@code TradeSmart.fromEnv()} reads, or {@code null} when it cannot be found. */
-  private static @Nullable Path defaultTokenFile(CliIo io) {
+  private static @Nullable Path defaultTokenFile(CliIo io, ApiEnvironment environment) {
     try {
-      return TokenFile.resolvePath(io.env(), io.platform(), io.cwd());
+      return TokenFile.resolvePath(io.env(), io.platform(), io.cwd(), environment);
     } catch (ConfigurationException e) {
       return null;
     }
   }
 
   /** {@code <prog> logout --forget-keys}, naming {@code path} when it is not the default file. */
-  static String forgetCommand(CliIo io, Path path) {
-    String command = Cli.PROG + " logout";
-    if (!path.equals(defaultTokenFile(io))) {
+  static Printed forgetCommand(CliIo io, Path path, ApiEnvironment environment) {
+    String command =
+        environment == ApiEnvironment.SANDBOX
+            ? Cli.PROG + " logout --sandbox"
+            : Cli.PROG + " logout";
+    boolean powershellOnly = false;
+    if (!path.equals(defaultTokenFile(io, environment))) {
       command += " --token-file " + commandArg(path.toString(), io.platform());
+      powershellOnly = powershellOnly(path.toString(), io.platform());
     }
-    return command + " --forget-keys";
+    return new Printed(command + " --forget-keys", powershellOnly);
+  }
+
+  /**
+   * {@code `command [--client-id ID]`}, followed by {@code (PowerShell)} when an argument in it is
+   * quoted for PowerShell only.
+   */
+  static String backticked(Printed command, @Nullable String clientId, Platform platform) {
+    String text = command.text();
+    boolean powershellOnly = command.powershellOnly();
+    if (clientId != null) {
+      String arg = quotedArg(clientId, platform);
+      text += " --client-id " + arg;
+      powershellOnly |= !arg.equals(clientId) && powershellOnly(clientId, platform);
+    }
+    return "`" + text + "`" + (powershellOnly ? POWERSHELL_ONLY : "");
+  }
+
+  /**
+   * {@code path} as the last argument of a printed command, followed by {@code (PowerShell)} when
+   * its quoting works only in PowerShell (the refusals of §6.8).
+   *
+   * @param path the path
+   * @param platform the platform
+   * @return the argument, maybe marked
+   */
+  static String pathArg(Path path, Platform platform) {
+    String text = path.toString();
+    return commandArg(text, platform) + (powershellOnly(text, platform) ? POWERSHELL_ONLY : "");
   }
 
   /**
    * Why the keys file is refused: a link (links followed) to another environment's keys file {@code
    * <env>-credentials.json}, which this command must never read or rewrite; else {@code null}.
    */
-  static @Nullable String otherEnvironmentKeys(Path keysPath) {
+  static @Nullable String otherEnvironmentKeys(Path keysPath, ApiEnvironment environment) {
     Path real = realPath(keysPath);
     Path fileName = real.getFileName();
     String name = fileName == null ? "" : fileName.toString();
     String folded = fold(name);
-    if (!folded.equals(KeyFile.FILE_NAME) && folded.endsWith("-" + KeyFile.FILE_NAME)) {
+    if (!folded.equals(KeyFile.fileName(environment))
+        && (folded.equals(KeyFile.FILE_NAME) || folded.endsWith("-" + KeyFile.FILE_NAME))) {
       return keysPath
           + " is a link to another environment's saved keys ("
           + name
@@ -730,15 +881,28 @@ public final class Login {
    * @return one line per shell
    */
   public static List<String> envHints(String path, Platform platform) {
+    return envHints(path, platform, ENV_VAR);
+  }
+
+  /**
+   * As {@link #envHints(String, Platform)} for the variable {@code variable} (the sandbox's token
+   * file variable, say).
+   *
+   * @param path the token file
+   * @param platform the platform
+   * @param variable the variable to set
+   * @return one line per shell
+   */
+  public static List<String> envHints(String path, Platform platform, String variable) {
     if (platform != Platform.WINDOWS) {
-      return List.of("export " + ENV_VAR + "=" + posixQuote(path));
+      return List.of("export " + variable + "=" + posixQuote(path));
     }
     String cmd =
         cmdSafe(path)
-            ? "set \"" + ENV_VAR + "=" + path + "\""
+            ? "set \"" + variable + "=" + path + "\""
             : "(this path cannot be quoted safely for cmd; use PowerShell)";
     return List.of(
-        "PowerShell: $env:" + ENV_VAR + " = " + powershellQuote(path), "cmd:        " + cmd);
+        "PowerShell: $env:" + variable + " = " + powershellQuote(path), "cmd:        " + cmd);
   }
 
   /**

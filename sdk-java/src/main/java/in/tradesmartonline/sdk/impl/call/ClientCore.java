@@ -1,6 +1,7 @@
 package in.tradesmartonline.sdk.impl.call;
 
 import in.tradesmartonline.sdk.AccessToken;
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.ClientConfig;
 import in.tradesmartonline.sdk.Secret;
 import in.tradesmartonline.sdk.enums.Exchange;
@@ -12,6 +13,7 @@ import in.tradesmartonline.sdk.errors.ResponseParseException;
 import in.tradesmartonline.sdk.impl.auth.AuthorizeUrl;
 import in.tradesmartonline.sdk.impl.auth.Checksum;
 import in.tradesmartonline.sdk.impl.auth.EnvResolver;
+import in.tradesmartonline.sdk.impl.auth.Environments;
 import in.tradesmartonline.sdk.impl.auth.Expiry;
 import in.tradesmartonline.sdk.impl.auth.Platform;
 import in.tradesmartonline.sdk.impl.auth.ResolvedCredentials;
@@ -228,8 +230,11 @@ public final class ClientCore implements AutoCloseable {
   /** A {@code String} (stripped, sendable, not blank) or an {@link AccessToken}; or none. */
   private volatile @Nullable Object token;
 
-  /** Why {@code fromEnv} found no usable token (never secret). */
-  private volatile @Nullable String missingTokenReason;
+  /**
+   * The error the first authenticated call of a token-less {@code fromEnv} core raises (never
+   * secret).
+   */
+  private volatile @Nullable String missingTokenError;
 
   /**
    * Creates a core: checks the client id and the token (sdk-behaviour.md §2.2, §6.3), then builds
@@ -259,7 +264,7 @@ public final class ClientCore implements AutoCloseable {
       throw new ConfigurationException("client_id must not be empty");
     }
     this.clientId = clientId;
-    this.config = config != null ? config : ClientConfig.defaults();
+    this.config = Environments.resolve(config != null ? config : ClientConfig.defaults(), false);
     this.token = cleanToken(accessToken);
     this.appKey = appKey;
     this.secretKey = secretKey;
@@ -295,6 +300,7 @@ public final class ClientCore implements AutoCloseable {
             this.config.environment(),
             Platform.current(),
             this::ensureOpen);
+    Environments.announce(this.config, wiring.rootLog());
   }
 
   /**
@@ -309,14 +315,17 @@ public final class ClientCore implements AutoCloseable {
    *     cases of {@link EnvResolver#resolve})
    */
   public static ClientCore fromEnv(ClientConfig config, boolean async, Wiring wiring) {
+    ClientConfig resolvedConfig = Environments.resolve(config, true);
     ResolvedCredentials resolved =
         EnvResolver.resolve(
-            config.environment(),
+            resolvedConfig.environment(),
             Platform.current(),
             Path.of("").toAbsolutePath(),
             wiring.wallClock(),
             EnvResolver.Kind.CLIENT,
-            config.checkTokenExpiry());
+            Environments.effective(resolvedConfig),
+            Environments.source(config),
+            resolvedConfig.checkTokenExpiry());
     Secret envToken = resolved.envToken();
     Secret appKey = resolved.appKey();
     Secret secretKey = resolved.secretKey();
@@ -326,11 +335,11 @@ public final class ClientCore implements AutoCloseable {
             envToken != null ? envToken.reveal() : resolved.savedToken(),
             appKey == null ? null : appKey.reveal(),
             secretKey == null ? null : secretKey.reveal(),
-            config,
+            resolvedConfig,
             null,
             async,
             wiring);
-    core.missingTokenReason = resolved.missingTokenReason();
+    core.missingTokenError = resolved.missingTokenError();
     return core;
   }
 
@@ -344,6 +353,11 @@ public final class ClientCore implements AutoCloseable {
   /** {@return the configuration} */
   public ClientConfig config() {
     return config;
+  }
+
+  /** {@return the effective environment (§6.8); never {@code null}} */
+  public ApiEnvironment apiEnvironment() {
+    return Environments.effective(config);
   }
 
   /** {@return the {@code tradesmart} logger} */
@@ -436,17 +450,16 @@ public final class ClientCore implements AutoCloseable {
   public String bearer() {
     Object current = token;
     if (current == null) {
-      String reason = missingTokenReason;
+      String delayed = missingTokenError;
       throw authentication(
-          reason != null
-              ? "No access token set: "
-                  + reason
-                  + "; "
-                  + EnvResolver.LOGIN_HINT
-                  + " or call generateSession()"
+          delayed != null
+              ? delayed
               : "No access token set; call generateSession() or setAccessToken(), or "
-                  + EnvResolver.LOGIN_HINT
-                  + " and build the client with fromEnv()");
+                  + Environments.loginHint(apiEnvironment())
+                  + " and build the client with "
+                  + (apiEnvironment() == ApiEnvironment.SANDBOX
+                      ? "fromEnv() and apiEnvironment(SANDBOX) (or TRADESMART_ENVIRONMENT=sandbox)"
+                      : "fromEnv()"));
     }
     if (current instanceof AccessToken accessToken) {
       if (config.checkTokenExpiry() && accessToken.isExpired(wallClock)) {
@@ -454,7 +467,7 @@ public final class ClientCore implements AutoCloseable {
             "Access token expired at "
                 + TokenFile.formatTimestamp(accessToken.expiresAt())
                 + " (tokens are valid until 06:00 IST); log in again: "
-                + EnvResolver.LOGIN_HINT);
+                + Environments.loginHint(apiEnvironment()));
       }
       return accessToken.accessToken().reveal();
     }
@@ -483,8 +496,8 @@ public final class ClientCore implements AutoCloseable {
   /**
    * Exchanges a single-use authorisation code for a token on the blocking path ({@code
    * TradeSmart.generateSession} and the login command): {@code GenAcsTok} sent at most once, never
-   * retried; a failure mapped by {@link #sessionError(RuntimeException)}. The token is stored on
-   * this core.
+   * retried; a failure mapped by {@link #sessionFailure(Throwable)}. The token is stored on this
+   * core.
    *
    * @param code the single-use authorisation code
    * @return the token
@@ -497,8 +510,20 @@ public final class ClientCore implements AutoCloseable {
     try {
       return engine.call(spec);
     } catch (RuntimeException e) {
-      throw sessionError(e);
+      Throwable mapped = sessionFailure(e);
+      throw mapped instanceof RuntimeException r ? r : e;
     }
+  }
+
+  /**
+   * {@link #sessionError(Throwable, String)} with this core's environment note (§4.2): a refusal
+   * the server sent names the client's environment and REST host.
+   *
+   * @param error what the call failed with
+   * @return the exception to throw (or the async future's failure)
+   */
+  public Throwable sessionFailure(Throwable error) {
+    return sessionError(error, Environments.authNote(config, false));
   }
 
   /**
@@ -540,37 +565,29 @@ public final class ClientCore implements AutoCloseable {
   }
 
   /**
-   * A failed {@code GenAcsTok} as §6.3 says. An {@link AuthenticationException} stays; any other
-   * {@link APIException} becomes {@code AuthenticationException("GenAcsTok failed: <emsg>")}; an
-   * unknown outcome or an unparseable success means the single-use code is spent; provably-unsent
-   * failures (connect errors) and everything else keep their types. Nothing is chained.
+   * A failed {@code GenAcsTok} as §6.3 says. An {@link AuthenticationException} stays (a refusal
+   * the server sent already ends with the environment note); any other {@link APIException} becomes
+   * {@code AuthenticationException("GenAcsTok failed: <emsg><note>")}; an unknown outcome or an
+   * unparseable success means the single-use code is spent; provably-unsent failures (connect
+   * errors) and everything else keep their types. Nothing is chained.
    *
    * @param error what the call failed with
-   * @return the exception to throw
+   * @param note the client's environment note (§4.2), with its leading space
+   * @return the exception to throw (or the async future's failure)
    */
-  public static RuntimeException sessionError(RuntimeException error) {
-    Throwable mapped = sessionError((Throwable) error);
-    return mapped instanceof RuntimeException e ? e : error;
-  }
-
-  /**
-   * {@link #sessionError(RuntimeException)} for any throwable (an async future's failure).
-   *
-   * @param error what the call failed with
-   * @return the exception the future fails with
-   */
-  public static Throwable sessionError(Throwable error) {
+  public static Throwable sessionError(Throwable error, String note) {
     if (error instanceof AuthenticationException) {
       return error;
     }
     if (error instanceof APIException api) {
       String emsg = api.emsg();
       return new AuthenticationException(
-          emsg != null && !Whitespace.isBlank(emsg)
-              ? GEN_ACS_TOK
-                  + " failed: "
-                  + ServerText.redactAndClean(emsg, ServerText.MESSAGE_LIMIT)
-              : GEN_ACS_TOK + " failed (no error message from the server)",
+          (emsg != null && !Whitespace.isBlank(emsg)
+                  ? GEN_ACS_TOK
+                      + " failed: "
+                      + ServerText.redactAndClean(emsg, ServerText.MESSAGE_LIMIT)
+                  : GEN_ACS_TOK + " failed (no error message from the server)")
+              + note,
           api.endpoint(),
           api.httpStatus(),
           emsg,

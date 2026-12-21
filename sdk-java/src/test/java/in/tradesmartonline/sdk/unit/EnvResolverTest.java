@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import in.tradesmartonline.sdk.AccessToken;
+import in.tradesmartonline.sdk.ApiEnvironment;
 import in.tradesmartonline.sdk.Secret;
 import in.tradesmartonline.sdk.errors.AuthenticationException;
 import in.tradesmartonline.sdk.errors.ConfigurationException;
 import in.tradesmartonline.sdk.impl.auth.EnvResolver;
+import in.tradesmartonline.sdk.impl.auth.Environments;
 import in.tradesmartonline.sdk.impl.auth.Expiry;
 import in.tradesmartonline.sdk.impl.auth.Platform;
 import in.tradesmartonline.sdk.impl.auth.ResolvedCredentials;
@@ -33,6 +35,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** The {@code fromEnv} precedence of sdk-behaviour.md §6.4, with an injected environment. */
 class EnvResolverTest {
+
+  /** The production login hint (6.8). */
+  private static final String LOGIN_HINT = Environments.loginHint(ApiEnvironment.PRODUCTION);
 
   private static final OffsetDateTime ISSUED = OffsetDateTime.parse("2026-11-10T09:15:30+05:30");
 
@@ -105,7 +110,7 @@ class EnvResolverTest {
         .hasMessage(
             "TRADESMART_ACCESS_TOKEN is set but TRADESMART_CLIENT_ID is not; set both, or unset"
                 + " TRADESMART_ACCESS_TOKEN and "
-                + EnvResolver.LOGIN_HINT
+                + LOGIN_HINT
                 + " to use the saved login");
   }
 
@@ -249,7 +254,7 @@ class EnvResolverTest {
             "TRADESMART_CLIENT_ID is not set and there is no saved login at "
                 + tokenFile()
                 + "; "
-                + EnvResolver.LOGIN_HINT);
+                + LOGIN_HINT);
   }
 
   @Test
@@ -261,7 +266,7 @@ class EnvResolverTest {
             "No access token: TRADESMART_ACCESS_TOKEN is not set and the saved login at "
                 + tokenFile()
                 + " is for a different client id; "
-                + EnvResolver.LOGIN_HINT);
+                + LOGIN_HINT);
     ResolvedCredentials withKey =
         resolve(env("TRADESMART_CLIENT_ID", "ABC123", "TRADESMART_APP_KEY", "app"), VALID);
     assertThat(withKey.hasToken()).isFalse();
@@ -278,7 +283,7 @@ class EnvResolverTest {
             "No usable access token: the saved login at "
                 + tokenFile()
                 + " expired at 2026-11-11T06:00:00+05:30 (tokens are valid until 06:00 IST); "
-                + EnvResolver.LOGIN_HINT);
+                + LOGIN_HINT);
     ResolvedCredentials withKey = resolve(env("TRADESMART_APP_KEY", "app"), EXPIRED);
     assertThat(withKey.hasToken()).isFalse();
     assertThat(withKey.clientId()).isEqualTo("ABC123");

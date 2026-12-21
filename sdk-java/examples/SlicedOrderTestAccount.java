@@ -21,6 +21,11 @@ import java.util.UUID;
  * quantity in trade units (a whole number of lots; take them from the script master). Never
  * MARKET.
  *
+ * <p>Try it in the sandbox first (TradeSmart's test environment, not your live account): run {@code
+ * java -jar tradesmart-<version>.jar login --sandbox} once, then run this with {@code
+ * TRADESMART_ENVIRONMENT=sandbox} set in the same shell (see docs/sandbox.md). The first line it
+ * prints names the environment.
+ *
  * <pre>java ... SlicedOrderTestAccount.java TRADINGSYMBOL TOKEN QUANTITY [--place]</pre>
  */
 public class SlicedOrderTestAccount {
@@ -34,6 +39,9 @@ public class SlicedOrderTestAccount {
     long quantity = Long.parseLong(args[2]);
     boolean place = List.of(args).contains("--place");
     try (TradeSmart client = TradeSmart.fromEnv()) {
+      // Before anything is sent: which account the order goes to.
+      System.out.println(
+          "Environment: " + client.apiEnvironment().wire() + " (REST " + client.config().baseUrl() + ")");
       Quote quote = client.quote(Exchange.NFO, token);
       if (quote.lastPrice() == null || quote.tickSize() == null) {
         System.err.println("No last price; try again during market hours");

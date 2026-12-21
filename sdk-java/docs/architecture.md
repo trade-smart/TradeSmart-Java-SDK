@@ -5,7 +5,7 @@ happens under a call. You do not need this page to use the SDK.
 
 ## One contract, several SDKs
 
-TradeSmart's SDKs (Python, JavaScript and TypeScript, Java) follow one language-neutral behaviour
+TradeSmart's SDKs (Python, JavaScript and TypeScript, Java, .NET, Go and Rust) follow one language-neutral behaviour
 contract, kept in the repository's `specifications/` folder: the methods, models, validation rules,
 order-safety rules, stream protocol and logging. The Python SDK is the reference implementation.
 Shared **conformance vectors** (JSON files of inputs and expected results) and **test fixtures**

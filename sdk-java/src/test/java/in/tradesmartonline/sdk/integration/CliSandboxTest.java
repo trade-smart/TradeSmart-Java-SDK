@@ -73,7 +73,8 @@ class CliSandboxTest {
   /** The standard error printed so far, at each prompt (what came before each question). */
   private final List<String> errAtPrompt = new ArrayList<>();
 
-  private Platform platform = Platform.current();
+  // POSIX folder rules (XDG_CONFIG_HOME) on every host, as in CliLoginTest.
+  private Platform platform = Platform.POSIX;
 
   private static final String VARIABLE_NOTE =
       "(selected by TRADESMART_ENVIRONMENT=sandbox; unset it, or set it to production, for your"

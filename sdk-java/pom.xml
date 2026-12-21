@@ -86,7 +86,7 @@
     <nullaway.version>0.14.3</nullaway.version>
     <!-- 1.37.0 fails inside spotless-maven-plugin 3.10.4 (InvocationTargetException on every file). -->
     <google-java-format.version>1.36.1</google-java-format.version>
-    <surefire.version>3.6.0</surefire.version>
+    <surefire.version>3.6.1</surefire.version>
   </properties>
 
   <dependencyManagement>
